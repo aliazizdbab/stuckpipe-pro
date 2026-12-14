@@ -179,6 +179,27 @@ data class BackOffInput(
 )
 
 @Serializable
+data class StringWeightSummary(
+    val totalLengthFt: Double,
+    val bhaAirWeightKlb: Double,
+    val dpAirWeightKlb: Double,
+    val totalAirWeightKlb: Double,
+    val totalBuoyedVerticalKlb: Double,
+    val totalBuoyedAxialKlb: Double,
+    val travelingBlockKlb: Double,
+    val estimatedFullDragKlb: Double,
+    val expectedStaticHookloadKlb: Double,
+    val expectedPickupHookloadKlb: Double,
+    val expectedSlackOffHookloadKlb: Double,
+    val observedRotatingHookloadKlb: Double? = null,
+    val indicatorErrorKlb: Double? = null,
+    val indicatorErrorPercent: Double? = null,
+    val indicatorStatus: SafetyStatus = SafetyStatus.SAFE,
+    val indicatorMessage: BiText = BiText("", ""),
+    val equationSheet: LiveSubstitutionSheet
+)
+
+@Serializable
 data class BackOffResult(
     val targetMdFt: Double,
     val targetSectionName: String,
@@ -188,6 +209,8 @@ data class BackOffResult(
     val neutralHookloadHighDragKlb: Double,
     val weakestMakeUpTorqueAboveFtLbs: Double,
     val weakestJointName: String,
+    val conservativeLht50FtLbs: Double = 0.0,
+    val recommendedLht65FtLbs: Double = 0.0,
     val maxSafeLeftHandTorqueFtLbs: Double,
     val appliedLhtFtLbs: Double,
     val exceedsSafeLht: Boolean,
@@ -305,6 +328,7 @@ data class WellCaseState(
     val diagnosticInput: DiagnosticInput = DiagnosticInput(),
     // v1.1.0 Field Operations & Incident Tracking (defaulted for seamless v1.0.0 backward compatibility)
     val wirelineFpitMdFt: Double? = null,
+    val observedRotatingHookloadKlb: Double? = null,
     val avgJointLengthFt: Double = 31.0,
     val jarBlowsUp: Int = 0,
     val jarBlowsDown: Int = 0,

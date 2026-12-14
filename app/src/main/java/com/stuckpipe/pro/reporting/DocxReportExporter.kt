@@ -160,10 +160,21 @@ object DocxReportExporter {
         para(wellCase.metadata.reportTitle, bold = true, sizeHalfPts = 32, colorHex = "FFFFFF", shadeHex = "0D253F")
         para("Well: ${wellCase.metadata.wellName}  |  Rig: ${wellCase.metadata.rigName}  |  Field: ${wellCase.metadata.fieldName}  |  $timestamp", sizeHalfPts = 20, colorHex = "E2E8F0", shadeHex = "0D253F")
 
+        val stringWeight = com.stuckpipe.pro.domain.engine.MinimumCurvatureEngine.computeStringWeightSummary(
+            mappedString,
+            com.stuckpipe.pro.domain.engine.MinimumCurvatureEngine.computeTrajectory(wellCase.surveys, wellCase.wellbore.bitDepthMdFt),
+            wellCase.wellbore,
+            wellCase.observedRotatingHookloadKlb,
+            unitSystem
+        )
         // 1. Executive Summary
         sectionHeader(BiText("1. الملخص التنفيذي وتحذيرات السلامة", "1. Executive Summary & Safety Guardrails"))
         table(
             listOf(
+                "Full String Weight (Air / Buoyed Axial)" to "${UnitConverter.fmtForce(stringWeight.totalAirWeightKlb, unitSystem)} / ${UnitConverter.fmtForce(stringWeight.totalBuoyedAxialKlb, unitSystem)} | Expected Static HL: ${UnitConverter.fmtForce(stringWeight.expectedStaticHookloadKlb, unitSystem)}",
+                "Weight Indicator Check" to (stringWeight.indicatorErrorKlb?.let {
+                    "Actual: ${UnitConverter.fmtForce(stringWeight.observedRotatingHookloadKlb ?: 0.0, unitSystem)} | Offset: ${UnitConverter.fmtForce(it, unitSystem)} (${UnitConverter.fmt(stringWeight.indicatorErrorPercent ?: 0.0, 1)}% - ${stringWeight.indicatorStatus.name})"
+                } ?: "Expected PU / SO: ${UnitConverter.fmtForce(stringWeight.expectedPickupHookloadKlb, unitSystem)} / ${UnitConverter.fmtForce(stringWeight.expectedSlackOffHookloadKlb, unitSystem)}"),
                 "Free Point Band (80%–100%)" to "${UnitConverter.fmtDepth(freePoint.freePointPremiumFt, unitSystem)} – ${UnitConverter.fmtDepth(freePoint.freePointNewFt, unitSystem)} (R²=${UnitConverter.fmt(freePoint.rSquared, 3)})",
                 "API RP 7G MOP Status" to "${safety.status.name} — Top Tension ${UnitConverter.fmtForce(safety.actualTopTensionKlb, unitSystem)} (${UnitConverter.fmt(safety.percentOfYield, 1)}% Yield)",
                 "Max Safe Hookload (85% / 90%)" to "${UnitConverter.fmtForce(safety.maxSafeHookload85Klb, unitSystem)} / ${UnitConverter.fmtForce(safety.maxSafeHookload90Klb, unitSystem)}",

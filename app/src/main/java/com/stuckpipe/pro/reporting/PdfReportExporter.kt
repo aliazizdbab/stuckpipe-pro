@@ -225,10 +225,21 @@ object PdfReportExporter {
         )
         cursorY += 196f
 
+        val stringWeight = com.stuckpipe.pro.domain.engine.MinimumCurvatureEngine.computeStringWeightSummary(
+            mappedString,
+            com.stuckpipe.pro.domain.engine.MinimumCurvatureEngine.computeTrajectory(wellCase.surveys, wellCase.wellbore.bitDepthMdFt),
+            wellCase.wellbore,
+            wellCase.observedRotatingHookloadKlb,
+            unitSystem
+        )
         // Section 2: Executive Summary & Safety Guardrails
         drawSectionHeader(BiText("1. الملخص التنفيذي وتحذيرات السلامة الحرجة", "1. Executive Summary & Critical Safety Warnings"))
         drawKeyValueTable(
             listOf(
+                "Full String Weight (Air / Buoyed Axial)" to "${UnitConverter.fmtForce(stringWeight.totalAirWeightKlb, unitSystem)} / ${UnitConverter.fmtForce(stringWeight.totalBuoyedAxialKlb, unitSystem)}  |  Expected Static HL: ${UnitConverter.fmtForce(stringWeight.expectedStaticHookloadKlb, unitSystem)}",
+                "Weight Indicator Check" to (stringWeight.indicatorErrorKlb?.let {
+                    "Actual: ${UnitConverter.fmtForce(stringWeight.observedRotatingHookloadKlb ?: 0.0, unitSystem)} | Offset: ${UnitConverter.fmtForce(it, unitSystem)} (${UnitConverter.fmt(stringWeight.indicatorErrorPercent ?: 0.0, 1)}% — ${stringWeight.indicatorStatus.name})"
+                } ?: "Expected PU / SO: ${UnitConverter.fmtForce(stringWeight.expectedPickupHookloadKlb, unitSystem)} / ${UnitConverter.fmtForce(stringWeight.expectedSlackOffHookloadKlb, unitSystem)}"),
                 "Free Point Band (80%–100%)" to "${UnitConverter.fmtDepth(freePoint.freePointPremiumFt, unitSystem)} – ${UnitConverter.fmtDepth(freePoint.freePointNewFt, unitSystem)} (R²=${UnitConverter.fmt(freePoint.rSquared, 3)})",
                 "MOP Status (API RP 7G)" to "${safety.status.name} — Top Tension ${UnitConverter.fmtForce(safety.actualTopTensionKlb, unitSystem)} (${UnitConverter.fmt(safety.percentOfYield, 1)}% Yield)",
                 "Max Safe Hookload (85% / 90%)" to "${UnitConverter.fmtForce(safety.maxSafeHookload85Klb, unitSystem)} / ${UnitConverter.fmtForce(safety.maxSafeHookload90Klb, unitSystem)}",

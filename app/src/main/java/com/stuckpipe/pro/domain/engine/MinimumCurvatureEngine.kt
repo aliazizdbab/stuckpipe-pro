@@ -1,11 +1,22 @@
 package com.stuckpipe.pro.domain.engine
 
+import com.stuckpipe.pro.core.i18n.BiText
+import com.stuckpipe.pro.core.units.UnitConverter
+import com.stuckpipe.pro.core.units.UnitSystem
 import com.stuckpipe.pro.domain.model.ComputedSurveyPoint
 import com.stuckpipe.pro.domain.model.DrillStringSection
+import com.stuckpipe.pro.domain.model.FormulaStep
+import com.stuckpipe.pro.domain.model.LiveSubstitutionSheet
 import com.stuckpipe.pro.domain.model.MappedStringSection
+import com.stuckpipe.pro.domain.model.PipeCategory
+import com.stuckpipe.pro.domain.model.SafetyStatus
+import com.stuckpipe.pro.domain.model.StringWeightSummary
 import com.stuckpipe.pro.domain.model.SurveyStation
+import com.stuckpipe.pro.domain.model.VarColorTag
+import com.stuckpipe.pro.domain.model.VariableChip
 import com.stuckpipe.pro.domain.model.WellboreGeometry
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.sin
@@ -239,4 +250,124 @@ object MinimumCurvatureEngine {
 
     fun maxDoglegSeverity(trajectory: List<ComputedSurveyPoint>): Double =
         trajectory.maxOfOrNull { it.dlsDegPer100Ft } ?: 0.0
+
+    /**
+     * Calculates complete Drill String Air Weight, Buoyed Weight (Vertical & Axial),
+     * Expected Static / Pickup / Slack-Off Hookloads, and Weight Indicator Calibration Check
+     * so engineers can verify whether the rig Martin-Decker Weight Indicator is reading accurately.
+     */
+    fun computeStringWeightSummary(
+        mappedString: List<MappedStringSection>,
+        trajectory: List<ComputedSurveyPoint>,
+        wellbore: WellboreGeometry,
+        observedRotatingHookloadKlb: Double? = null,
+        unitSystem: UnitSystem = UnitSystem.US_OILFIELD
+    ): StringWeightSummary {
+        val bf = wellbore.buoyancyFactor
+        val blk = wellbore.travelingBlockWeightKlb
+
+        var totalLen = 0.0
+        var bhaAirLbs = 0.0
+        var dpAirLbs = 0.0
+        for (ms in mappedString) {
+            val len = ms.lengthFt
+            totalLen += len
+            val wLbs = ms.section.nominalWeightPpf * len
+            if (ms.section.category == PipeCategory.DRILL_PIPE) {
+                dpAirLbs += wLbs
+            } else {
+                bhaAirLbs += wLbs
+            }
+        }
+
+        val totalAirKlb = (bhaAirLbs + dpAirLbs) / 1000.0
+        val buoyedVertKlb = totalAirKlb * bf
+        val buoyedAxialKlb = computeAxialBuoyedWeightKlb(
+            mappedString, trajectory, bf, 0.0, wellbore.bitDepthMdFt
+        )
+        val fullDragKlb = estimateSoftStringDragKlb(
+            mappedString, trajectory, wellbore, wellbore.bitDepthMdFt
+        )
+
+        val expectedStaticHl = blk + buoyedAxialKlb
+        val expectedPickupHl = expectedStaticHl + fullDragKlb
+        val expectedSlackOffHl = (expectedStaticHl - fullDragKlb).coerceAtLeast(blk)
+
+        val obs = observedRotatingHookloadKlb?.takeIf { it > 0.0 }
+        val errKlb = obs?.let { it - expectedStaticHl }
+        val errPct = errKlb?.let { (it / expectedStaticHl.coerceAtLeast(1.0)) * 100.0 }
+
+        val (indStatus, indMsg) = when {
+            obs == null || errKlb == null || errPct == null -> SafetyStatus.SAFE to BiText(
+                "أدخل قراءة مؤشر الوزن الفعلية أثناء الدوران الحر (Rotating Off-Bottom) لمقارنتها بالحمل النظري (${UnitConverter.fmtForce(expectedStaticHl, unitSystem)}) والتحقق من دقة المؤشر.",
+                "Enter actual rig Weight Indicator reading (Rotating Off-Bottom) to compare against calculated theoretical Hookload (${UnitConverter.fmtForce(expectedStaticHl, unitSystem)})."
+            )
+            abs(errPct) <= 5.0 && abs(errKlb) <= 10.0 -> SafetyStatus.SAFE to BiText(
+                "مؤشر الوزن سليم ودقيق ✓ (الفارق ${UnitConverter.fmt(errKlb, 1)} klb أي ${UnitConverter.fmt(errPct, 1)}% فقط — ضمن النطاق الطبيعي ±5%).",
+                "Weight Indicator is ACCURATE ✓ (Offset ${UnitConverter.fmt(errKlb, 1)} klb / ${UnitConverter.fmt(errPct, 1)}% — within ±5% tolerance)."
+            )
+            abs(errPct) <= 10.0 -> SafetyStatus.CAUTION to BiText(
+                "انحراف متوسط في مؤشر الوزن ⚠ (الفارق ${UnitConverter.fmt(errKlb, 1)} klb / ${UnitConverter.fmt(errPct, 1)}%). تحقق من وزن الكتلة المتحركة، معايرة الـ Deadline Anchor، أو كثافة الطين.",
+                "Moderate Weight Indicator Drift ⚠ (Offset ${UnitConverter.fmt(errKlb, 1)} klb / ${UnitConverter.fmt(errPct, 1)}%). Verify Traveling Block weight, Deadline Anchor calibration, or actual mud weight."
+            )
+            else -> SafetyStatus.CRITICAL to BiText(
+                "خطأ كبير في قراءة مؤشر الوزن ✖ (الفارق ${UnitConverter.fmt(errKlb, 1)} klb / ${UnitConverter.fmt(errPct, 1)}%)! راجع أطوال/أوزان العمود في التطبيق أو عاير مؤشر الوزن قبل حساب Back-Off أو MOP!",
+                "MAJOR Weight Indicator Discrepancy ✖ (Offset ${UnitConverter.fmt(errKlb, 1)} klb / ${UnitConverter.fmt(errPct, 1)}%)! Recheck BHA/DP tally or recalibrate rig Weight Indicator before MOP or Back-Off!"
+            )
+        }
+
+        val eqSheet = LiveSubstitutionSheet(
+            title = BiText(
+                "معادلات وزن عمود الحفر الكامل والتحقق من مؤشر الوزن",
+                "Complete Drill String Weight & Expected Hookload Equations"
+            ),
+            steps = listOf(
+                FormulaStep(
+                    stepTitle = BiText("1. الوزن الجاف (في الهواء) والوزن المغمور في الطين", "1. Total Air Weight & Buoyed Weight in Mud"),
+                    symbolicFormula = "W_air = Σ(W_i × L_i) / 1000   |   W_buoy,axial = Σ(W_i × L_i × BF × cos(Inc)) / 1000",
+                    liveSubstitution = "W_air = BHA (${UnitConverter.fmt(bhaAirLbs / 1000.0, 1)}) + DP (${UnitConverter.fmt(dpAirLbs / 1000.0, 1)}) = ${UnitConverter.fmt(totalAirKlb, 1)} klb  |  BF = ${UnitConverter.fmt(bf, 4)}",
+                    intermediateCalculation = "W_buoy (vertical) = ${UnitConverter.fmt(buoyedVertKlb, 1)} klb  |  W_buoy (axial w/ Inc) = ${UnitConverter.fmt(buoyedAxialKlb, 1)} klb",
+                    unitCancellation = "[lb/ft × ft ÷ 1000] = [klb]",
+                    resultLine = "Air: ${UnitConverter.fmtForce(totalAirKlb, unitSystem)}  |  Buoyed Axial: ${UnitConverter.fmtForce(buoyedAxialKlb, unitSystem)}",
+                    variables = listOf(
+                        VariableChip("W_air", BiText("الوزن في الهواء", "Air Weight"), UnitConverter.fmt(totalAirKlb, 1), "klb", VarColorTag.BLUE),
+                        VariableChip("BF", BiText("معامل الطفو", "Buoyancy"), UnitConverter.fmt(bf, 4), "", VarColorTag.TEAL),
+                        VariableChip("W_ax", BiText("الوزن المغمور المحوري", "Axial Buoyed"), UnitConverter.fmt(buoyedAxialKlb, 1), "klb", VarColorTag.PURPLE)
+                    )
+                ),
+                FormulaStep(
+                    stepTitle = BiText("2. حمل الخطاف المتوقع (ثابت / سحب / إنزال) لمقارنة مؤشر الوزن", "2. Expected Static, Pickup & Slack-Off Hookloads"),
+                    symbolicFormula = "HL_static = W_block + W_buoy,axial   |   HL_PU = HL_static + Drag   |   HL_SO = HL_static − Drag",
+                    liveSubstitution = "HL_static = ${UnitConverter.fmt(blk, 1)} + ${UnitConverter.fmt(buoyedAxialKlb, 1)} = ${UnitConverter.fmt(expectedStaticHl, 1)} klb  (Drag = ${UnitConverter.fmt(fullDragKlb, 1)} klb)",
+                    intermediateCalculation = "Expected Pickup (POOH) = ${UnitConverter.fmt(expectedPickupHl, 1)} klb  |  Expected Slack-Off (RIH) = ${UnitConverter.fmt(expectedSlackOffHl, 1)} klb",
+                    unitCancellation = "[klb] + [klb] = [klb]",
+                    resultLine = "Expected Weight Indicator (Rotating Off-Bottom) = ${UnitConverter.fmtForce(expectedStaticHl, unitSystem)}",
+                    variables = listOf(
+                        VariableChip("W_blk", BiText("وزن الكتلة المتحركة", "Block Weight"), UnitConverter.fmt(blk, 1), "klb", VarColorTag.AMBER),
+                        VariableChip("HL_st", BiText("الحمل النظري المتوقع", "Expected HL"), UnitConverter.fmt(expectedStaticHl, 1), "klb", VarColorTag.GREEN)
+                    )
+                )
+            )
+        )
+
+        return StringWeightSummary(
+            totalLengthFt = totalLen,
+            bhaAirWeightKlb = bhaAirLbs / 1000.0,
+            dpAirWeightKlb = dpAirLbs / 1000.0,
+            totalAirWeightKlb = totalAirKlb,
+            totalBuoyedVerticalKlb = buoyedVertKlb,
+            totalBuoyedAxialKlb = buoyedAxialKlb,
+            travelingBlockKlb = blk,
+            estimatedFullDragKlb = fullDragKlb,
+            expectedStaticHookloadKlb = expectedStaticHl,
+            expectedPickupHookloadKlb = expectedPickupHl,
+            expectedSlackOffHookloadKlb = expectedSlackOffHl,
+            observedRotatingHookloadKlb = obs,
+            indicatorErrorKlb = errKlb,
+            indicatorErrorPercent = errPct,
+            indicatorStatus = indStatus,
+            indicatorMessage = indMsg,
+            equationSheet = eqSheet
+        )
+    }
 }

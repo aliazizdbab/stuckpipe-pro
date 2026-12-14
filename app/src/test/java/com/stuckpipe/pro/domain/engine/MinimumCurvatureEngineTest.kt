@@ -59,5 +59,20 @@ class MinimumCurvatureEngineTest {
         // 10,000 ft * 19.5 ppf * 0.80 = 156.0 klb
         val wt = MinimumCurvatureEngine.computeAxialBuoyedWeightKlb(mapped, traj, wb.buoyancyFactor, 0.0, 10000.0)
         assertEquals(156.0, wt, 0.2)
+
+        // Full String Weight & Weight Indicator Verification Check
+        // Block = 42 klb (default) + 156 klb buoyed = 198.0 klb expected static HL
+        val summaryOk = MinimumCurvatureEngine.computeStringWeightSummary(
+            mapped, traj, wb.copy(travelingBlockWeightKlb = 42.0), observedRotatingHookloadKlb = 200.0
+        )
+        assertEquals(195.0, summaryOk.totalAirWeightKlb, 0.2)
+        assertEquals(198.0, summaryOk.expectedStaticHookloadKlb, 0.3)
+        assertEquals(com.stuckpipe.pro.domain.model.SafetyStatus.SAFE, summaryOk.indicatorStatus)
+
+        // Large indicator error (+35 klb) must flag CRITICAL
+        val summaryBad = MinimumCurvatureEngine.computeStringWeightSummary(
+            mapped, traj, wb.copy(travelingBlockWeightKlb = 42.0), observedRotatingHookloadKlb = 235.0
+        )
+        assertEquals(com.stuckpipe.pro.domain.model.SafetyStatus.CRITICAL, summaryBad.indicatorStatus)
     }
 }

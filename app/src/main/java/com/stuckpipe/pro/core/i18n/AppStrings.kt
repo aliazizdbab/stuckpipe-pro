@@ -46,9 +46,9 @@ object AppStrings {
     val undo = BiText("تراجع", "Undo")
     val redo = BiText("إعادة", "Redo")
 
-    val calcFreePoint = BiText("نقطة التحرر Free Point", "Free Point & MOP")
-    val calcPillJar = BiText("السائل المحرر والـ Jar", "Spotting Pill & Jar")
-    val calcBackOff = BiText("الفك العكسي Back-Off", "Back-Off & Twist")
+    val calcFreePoint = BiText("نقطة التحرر", "Free Point")
+    val calcPillJar = BiText("السائل والـ Jar", "Pill & Jar")
+    val calcBackOff = BiText("الفك العكسي", "Back-Off")
 
     val liveFormulaTitle = BiText("شرح المعادلة والتعويض الحي", "Live Equation & Substitution")
     val fieldShortcutTitle = BiText("الاختصار الحقلي اليدوي بالآلة الحاسبة", "Rig-Floor Manual Shortcut")

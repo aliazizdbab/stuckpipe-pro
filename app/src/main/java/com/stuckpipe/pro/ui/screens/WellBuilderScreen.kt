@@ -61,7 +61,9 @@ import com.stuckpipe.pro.domain.model.WearClass
 import com.stuckpipe.pro.ui.components.KpiTile
 import com.stuckpipe.pro.ui.components.NumericField
 import com.stuckpipe.pro.ui.components.SectionCard
+import com.stuckpipe.pro.ui.components.WeightIndicatorVerificationCard
 import com.stuckpipe.pro.ui.components.WellboreSchematicChart
+import com.stuckpipe.pro.ui.components.parseLocalizedDoubleOrNull
 import com.stuckpipe.pro.ui.viewmodel.MainUiState
 import com.stuckpipe.pro.ui.viewmodel.MainViewModel
 import java.util.UUID
@@ -347,7 +349,22 @@ fun WellBuilderScreen(
             }
         }
 
-        // 4. Full Composite Drill String & BHA Editor (Add w/ Search, Reorder, Edit, Replace, Templates)
+        // 4. Full String Weight & Weight Indicator Verification Card
+        if (computed != null) {
+            item {
+                WeightIndicatorVerificationCard(
+                    summary = computed.stringWeight,
+                    language = lang,
+                    unitSystem = units,
+                    showEquations = true,
+                    onObservedHookloadChanged = { klb ->
+                        viewModel.updateActiveWell { it.copy(observedRotatingHookloadKlb = klb) }
+                    }
+                )
+            }
+        }
+
+        // 5. Full Composite Drill String & BHA Editor (Add w/ Search, Reorder, Edit, Replace, Templates)
         item {
             val totalStrLen = well.drillString.sumOf { it.lengthFt }
             SectionCard(

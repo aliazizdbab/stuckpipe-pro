@@ -56,6 +56,7 @@ import com.stuckpipe.pro.ui.components.KpiTile
 import com.stuckpipe.pro.ui.components.NumericField
 import com.stuckpipe.pro.ui.components.SafetyStatusBanner
 import com.stuckpipe.pro.ui.components.SectionCard
+import com.stuckpipe.pro.ui.components.WeightIndicatorVerificationCard
 import com.stuckpipe.pro.ui.viewmodel.MainUiState
 import com.stuckpipe.pro.ui.viewmodel.MainViewModel
 import java.text.SimpleDateFormat
@@ -145,6 +146,19 @@ fun FieldModeScreen(
                     }
                 }
             }
+        }
+
+        // 1B. Full Drill String Weight & Weight Indicator Verification Card
+        item {
+            WeightIndicatorVerificationCard(
+                summary = comp.stringWeight,
+                language = lang,
+                unitSystem = units,
+                showEquations = false,
+                onObservedHookloadChanged = { klb ->
+                    viewModel.updateActiveWell { it.copy(observedRotatingHookloadKlb = klb) }
+                }
+            )
         }
 
         // 2. Glove-Friendly Fast Field Entry Steppers

@@ -34,6 +34,7 @@ import com.stuckpipe.pro.domain.model.JarResult
 import com.stuckpipe.pro.domain.model.MappedStringSection
 import com.stuckpipe.pro.domain.model.PillResult
 import com.stuckpipe.pro.domain.model.SafetyLimitResult
+import com.stuckpipe.pro.domain.model.StringWeightSummary
 import com.stuckpipe.pro.domain.model.TubularSpec
 import com.stuckpipe.pro.domain.model.WellCaseState
 import com.stuckpipe.pro.reporting.DocxReportExporter
@@ -56,6 +57,7 @@ data class ComputedSnapshot(
     val trajectory: List<ComputedSurveyPoint>,
     val maxDlsDegPer100Ft: Double,
     val mappedString: List<MappedStringSection>,
+    val stringWeight: StringWeightSummary,
     val freePoint: FreePointResult,
     val safety: SafetyLimitResult,
     val pill: PillResult,
@@ -136,6 +138,9 @@ class MainViewModel @Inject constructor(
         val traj = MinimumCurvatureEngine.computeTrajectory(well.surveys, well.wellbore.bitDepthMdFt)
         val maxDls = MinimumCurvatureEngine.maxDoglegSeverity(traj)
         val mapped = MinimumCurvatureEngine.mapDrillString(well.drillString, well.wellbore.bitDepthMdFt)
+        val stringWeight = MinimumCurvatureEngine.computeStringWeightSummary(
+            mapped, traj, well.wellbore, well.observedRotatingHookloadKlb, units
+        )
         val fp = FreePointEngine.calculate(well.freePointInput, mapped, well.wellbore, units)
         val safety = SafetyLimitEngine.calculate(well.freePointInput, mapped, well.wellbore, units)
         val pill = PillHydraulicsEngine.calculatePill(
@@ -147,7 +152,7 @@ class MainViewModel @Inject constructor(
         val backOff = BackOffEngine.calculate(well.backOffInput, mapped, traj, well.wellbore, units)
         val diag = DiagnosticsEngine.diagnose(well.diagnosticInput, well.wellbore, maxDls)
         val issues = WellValidatorEngine.validate(well)
-        return ComputedSnapshot(traj, maxDls, mapped, fp, safety, pill, jar, backOff, diag, issues)
+        return ComputedSnapshot(traj, maxDls, mapped, stringWeight, fp, safety, pill, jar, backOff, diag, issues)
     }
 
     private fun recomputeCurrent() {

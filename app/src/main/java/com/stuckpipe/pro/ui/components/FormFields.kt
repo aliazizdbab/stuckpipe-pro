@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -37,6 +38,24 @@ import androidx.compose.ui.unit.dp
 import com.stuckpipe.pro.core.theme.FormulaPalette
 import com.stuckpipe.pro.core.units.UnitConverter
 import com.stuckpipe.pro.domain.model.SafetyStatus
+
+/**
+ * Normalizes Arabic-Indic (٠١٢٣٤٥٦٧٨٩), Extended Arabic-Indic (۰۱۲۳۴۵۶۷۸۹),
+ * and Arabic decimal/comma separators to standard ASCII numbers before parsing.
+ */
+fun String.parseLocalizedDoubleOrNull(): Double? {
+    val sb = StringBuilder(this.length)
+    for (ch in this.trim()) {
+        when (ch) {
+            in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+            in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+            '٫', '،', ',' -> sb.append('.')
+            '−', '–' -> sb.append('-')
+            else -> sb.append(ch)
+        }
+    }
+    return sb.toString().toDoubleOrNull()
+}
 
 @Composable
 fun SectionCard(
@@ -66,6 +85,12 @@ fun SectionCard(
     }
 }
 
+/**
+ * Focus-aware numeric input field:
+ * - Never resets the user's text or cursor while typing (fixes deletion/typing lockup)
+ * - Supports both English (0-9) and Arabic (٠-٩) keyboards transparently
+ * - Syncs external updates (Undo, Redo, +/- steppers, unit toggle, presets) cleanly when unfocused
+ */
 @Composable
 fun NumericField(
     label: String,
@@ -75,23 +100,47 @@ fun NumericField(
     modifier: Modifier = Modifier,
     onValueCommitted: (Double) -> Unit
 ) {
-    var text by remember(value) { mutableStateOf(UnitConverter.fmt(value, decimals)) }
-    LaunchedEffect(value) {
-        val parsed = text.toDoubleOrNull()
-        if (parsed == null || kotlin.math.abs(parsed - value) > 1e-4) {
-            text = UnitConverter.fmt(value, decimals)
+    var text by remember { mutableStateOf(UnitConverter.fmt(value, decimals)) }
+    var isFocused by remember { mutableStateOf(false) }
+
+    // Sync from external state (Undo/Redo, steppers, preset buttons, unit switch) only when NOT actively editing
+    LaunchedEffect(value, decimals, isFocused) {
+        if (!isFocused) {
+            val formatted = UnitConverter.fmt(value, decimals)
+            val parsed = text.parseLocalizedDoubleOrNull()
+            if (parsed == null || kotlin.math.abs(parsed - value) > 1e-4 || text != formatted) {
+                text = formatted
+            }
         }
     }
+
     OutlinedTextField(
         value = text,
         onValueChange = { raw ->
             text = raw
-            raw.toDoubleOrNull()?.let(onValueCommitted)
+            raw.parseLocalizedDoubleOrNull()?.let { num ->
+                if (!num.isNaN() && !num.isInfinite()) {
+                    onValueCommitted(num)
+                }
+            }
         },
         label = { Text(if (unit.isNotBlank()) "$label ($unit)" else label, maxLines = 1) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = modifier
+        modifier = modifier.onFocusChanged { focusState ->
+            val nowFocused = focusState.isFocused
+            if (isFocused && !nowFocused) {
+                // On blur: format cleanly or revert to current valid value if cleared completely
+                val parsed = text.parseLocalizedDoubleOrNull()
+                if (parsed != null && !parsed.isNaN() && !parsed.isInfinite()) {
+                    onValueCommitted(parsed)
+                    text = UnitConverter.fmt(parsed, decimals)
+                } else {
+                    text = UnitConverter.fmt(value, decimals)
+                }
+            }
+            isFocused = nowFocused
+        }
     )
 }
 

@@ -688,6 +688,65 @@ private fun BackOffTab(state: MainUiState, viewModel: MainViewModel) {
                     }
                 }
 
+                // Auto-calculated Left-Hand Torque Presets from Weakest MUT Above Target
+                Text(
+                    text = AppStrings.t(
+                        lang,
+                        "ضبط تلقائي للعزم اليساري (بناءً على أضعف وصلة فوق الهدف: ${bo.weakestJointName} — MUT ${UnitConverter.fmtTorque(bo.weakestMakeUpTorqueAboveFtLbs, units)}):",
+                        "Auto-Set LHT from Weakest Connection Above Target (${bo.weakestJointName} — MUT ${UnitConverter.fmtTorque(bo.weakestMakeUpTorqueAboveFtLbs, units)}):"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = kotlin.math.abs(boIn.desiredLeftHandTorqueFtLbs - bo.conservativeLht50FtLbs) < 250.0,
+                        onClick = {
+                            viewModel.updateActiveWell { w ->
+                                w.copy(backOffInput = w.backOffInput.copy(desiredLeftHandTorqueFtLbs = bo.conservativeLht50FtLbs))
+                            }
+                        },
+                        label = { Text("50% MUT (${UnitConverter.fmt(UnitConverter.torqueFromUs(bo.conservativeLht50FtLbs, units), 0)})") }
+                    )
+                    FilterChip(
+                        selected = kotlin.math.abs(boIn.desiredLeftHandTorqueFtLbs - bo.recommendedLht65FtLbs) < 250.0,
+                        onClick = {
+                            viewModel.updateActiveWell { w ->
+                                w.copy(backOffInput = w.backOffInput.copy(desiredLeftHandTorqueFtLbs = bo.recommendedLht65FtLbs))
+                            }
+                        },
+                        label = {
+                            Text(
+                                AppStrings.t(
+                                    lang,
+                                    "65% موصى به (${UnitConverter.fmt(UnitConverter.torqueFromUs(bo.recommendedLht65FtLbs, units), 0)})",
+                                    "65% Rec. (${UnitConverter.fmt(UnitConverter.torqueFromUs(bo.recommendedLht65FtLbs, units), 0)})"
+                                )
+                            )
+                        }
+                    )
+                    FilterChip(
+                        selected = kotlin.math.abs(boIn.desiredLeftHandTorqueFtLbs - bo.maxSafeLeftHandTorqueFtLbs) < 250.0,
+                        onClick = {
+                            viewModel.updateActiveWell { w ->
+                                w.copy(backOffInput = w.backOffInput.copy(desiredLeftHandTorqueFtLbs = bo.maxSafeLeftHandTorqueFtLbs))
+                            }
+                        },
+                        label = {
+                            Text(
+                                AppStrings.t(
+                                    lang,
+                                    "80% الحد الأقصى (${UnitConverter.fmt(UnitConverter.torqueFromUs(bo.maxSafeLeftHandTorqueFtLbs, units), 0)})",
+                                    "80% Max (${UnitConverter.fmt(UnitConverter.torqueFromUs(bo.maxSafeLeftHandTorqueFtLbs, units), 0)})"
+                                )
+                            )
+                        }
+                    )
+                }
+
                 Text(
                     text = bo.alternativeCuttingAdvice.get(lang),
                     style = MaterialTheme.typography.bodySmall,

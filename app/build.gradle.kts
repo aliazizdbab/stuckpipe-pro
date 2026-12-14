@@ -14,8 +14,8 @@ android {
         applicationId = "com.stuckpipe.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
 
         buildConfigField("String", "GITHUB_OWNER", "\"aliazizdbab\"")
         buildConfigField("String", "GITHUB_REPO", "\"stuckpipe-pro\"")

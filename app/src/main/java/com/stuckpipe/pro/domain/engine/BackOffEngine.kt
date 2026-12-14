@@ -106,6 +106,8 @@ object BackOffEngine {
 
         val weakestMut = weakestAbove?.makeUpTorqueFtLbs ?: 24_000.0
         val weakestName = weakestAbove?.let { "${it.name} (${it.toolJointType})" } ?: "Drill Pipe Connection"
+        val conservativeLht50 = weakestMut * 0.50
+        val recommendedLht65 = weakestMut * 0.65
         val maxSafeLht = weakestMut * SAFE_LHT_MUT_FRACTION
         val appliedLht = input.desiredLeftHandTorqueFtLbs.coerceAtLeast(0.0)
         val exceedsSafe = appliedLht > maxSafeLht
@@ -193,6 +195,8 @@ object BackOffEngine {
             neutralHookloadHighDragKlb = neutralHigh,
             weakestMakeUpTorqueAboveFtLbs = weakestMut,
             weakestJointName = weakestName,
+            conservativeLht50FtLbs = conservativeLht50,
+            recommendedLht65FtLbs = recommendedLht65,
             maxSafeLeftHandTorqueFtLbs = maxSafeLht,
             appliedLhtFtLbs = appliedLht,
             exceedsSafeLht = exceedsSafe,
