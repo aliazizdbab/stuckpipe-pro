@@ -21,6 +21,37 @@ object FreePointEngine {
     const val YOUNGS_MODULUS_STEEL_PSI = 30_000_000.0
     const val FIELD_FREE_POINT_CONSTANT = 735_294.0
 
+    /**
+     * Smoothly rescales multi-point stretch readings between the base reading (index 0)
+     * and the target max hookload / max stretch so intermediate readings never fall out of order
+     * or freeze the top MOP tension banner when adjusted via Field Mode +/- steppers.
+     */
+    fun rescaleReadings(
+        readings: List<StretchReading>,
+        newMaxHookloadKlb: Double,
+        newMaxStretchIn: Double
+    ): List<StretchReading> {
+        if (readings.isEmpty()) return readings
+        val base = readings.first()
+        if (readings.size == 1) {
+            return listOf(base.copy(hookloadKlb = newMaxHookloadKlb, stretchIn = newMaxStretchIn))
+        }
+        val safeMaxF = newMaxHookloadKlb.coerceAtLeast(base.hookloadKlb + 5.0)
+        val safeMaxL = newMaxStretchIn.coerceAtLeast(base.stretchIn + 0.5)
+        val denom = (readings.size - 1).toDouble()
+        return readings.mapIndexed { idx, r ->
+            if (idx == 0) {
+                r
+            } else {
+                val frac = idx / denom
+                r.copy(
+                    hookloadKlb = base.hookloadKlb + (safeMaxF - base.hookloadKlb) * frac,
+                    stretchIn = base.stretchIn + (safeMaxL - base.stretchIn) * frac
+                )
+            }
+        }
+    }
+
     data class RegressionOutput(
         val slopeInPerKlb: Double,
         val interceptIn: Double,

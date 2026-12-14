@@ -79,4 +79,20 @@ class FreePointEngineTest {
         assertTrue(reg.dragOffsetWarning)
         assertTrue(reg.rSquared < 0.99)
     }
+
+    @Test
+    fun rescaleReadingsKeepsMonotonicOrderAndUpdatesMaxHookload() {
+        val initial = listOf(
+            StretchReading("r1", 230.0, 0.0),
+            StretchReading("r2", 280.0, 48.0),
+            StretchReading("r3", 330.0, 96.0),
+            StretchReading("r4", 380.0, 145.0)
+        )
+        // Lowering max hookload from 380 down to 320 must rescale r2 & r3 below 320 so max == 320
+        val scaled = FreePointEngine.rescaleReadings(initial, 320.0, 145.0)
+        assertEquals(230.0, scaled.first().hookloadKlb, 0.01)
+        assertEquals(320.0, scaled.last().hookloadKlb, 0.01)
+        assertEquals(320.0, scaled.maxOf { it.hookloadKlb }, 0.01)
+        assertTrue(scaled[1].hookloadKlb < scaled[2].hookloadKlb && scaled[2].hookloadKlb < scaled[3].hookloadKlb)
+    }
 }

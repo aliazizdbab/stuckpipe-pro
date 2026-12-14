@@ -49,6 +49,7 @@ import com.stuckpipe.pro.core.i18n.AppLanguage
 import com.stuckpipe.pro.core.i18n.AppStrings
 import com.stuckpipe.pro.core.theme.FormulaPalette
 import com.stuckpipe.pro.core.units.UnitConverter
+import com.stuckpipe.pro.domain.engine.FreePointEngine
 import com.stuckpipe.pro.domain.model.IncidentEventType
 import com.stuckpipe.pro.domain.model.SafetyStatus
 import com.stuckpipe.pro.domain.model.StretchReading
@@ -173,17 +174,19 @@ fun FieldModeScreen(
                     onMinus = {
                         val next = (lastReading.hookloadKlb - 10.0).coerceAtLeast(firstReading.hookloadKlb + 10.0)
                         viewModel.updateActiveWell { w ->
-                            val list = w.freePointInput.readings.toMutableList()
-                            if (list.isNotEmpty()) list[list.lastIndex] = list.last().copy(hookloadKlb = next)
-                            w.copy(freePointInput = w.freePointInput.copy(readings = list))
+                            val scaled = FreePointEngine.rescaleReadings(
+                                w.freePointInput.readings, next, lastReading.stretchIn
+                            )
+                            w.copy(freePointInput = w.freePointInput.copy(readings = scaled))
                         }
                     },
                     onPlus = {
                         val next = lastReading.hookloadKlb + 10.0
                         viewModel.updateActiveWell { w ->
-                            val list = w.freePointInput.readings.toMutableList()
-                            if (list.isNotEmpty()) list[list.lastIndex] = list.last().copy(hookloadKlb = next)
-                            w.copy(freePointInput = w.freePointInput.copy(readings = list))
+                            val scaled = FreePointEngine.rescaleReadings(
+                                w.freePointInput.readings, next, lastReading.stretchIn
+                            )
+                            w.copy(freePointInput = w.freePointInput.copy(readings = scaled))
                         }
                     }
                 )
@@ -194,17 +197,19 @@ fun FieldModeScreen(
                     onMinus = {
                         val next = (lastReading.stretchIn - 2.0).coerceAtLeast(firstReading.stretchIn + 1.0)
                         viewModel.updateActiveWell { w ->
-                            val list = w.freePointInput.readings.toMutableList()
-                            if (list.isNotEmpty()) list[list.lastIndex] = list.last().copy(stretchIn = next)
-                            w.copy(freePointInput = w.freePointInput.copy(readings = list))
+                            val scaled = FreePointEngine.rescaleReadings(
+                                w.freePointInput.readings, lastReading.hookloadKlb, next
+                            )
+                            w.copy(freePointInput = w.freePointInput.copy(readings = scaled))
                         }
                     },
                     onPlus = {
                         val next = lastReading.stretchIn + 2.0
                         viewModel.updateActiveWell { w ->
-                            val list = w.freePointInput.readings.toMutableList()
-                            if (list.isNotEmpty()) list[list.lastIndex] = list.last().copy(stretchIn = next)
-                            w.copy(freePointInput = w.freePointInput.copy(readings = list))
+                            val scaled = FreePointEngine.rescaleReadings(
+                                w.freePointInput.readings, lastReading.hookloadKlb, next
+                            )
+                            w.copy(freePointInput = w.freePointInput.copy(readings = scaled))
                         }
                     }
                 )
@@ -243,12 +248,32 @@ fun FieldModeScreen(
                     label = AppStrings.t(lang, "عمق الدقاق (Bit Depth MD)", "Bit Depth MD"),
                     displayValue = UnitConverter.fmtDepth(wb.bitDepthMdFt, units),
                     onMinus = {
-                        val next = (wb.bitDepthMdFt - 100.0).coerceAtLeast(500.0)
-                        viewModel.updateActiveWell { w -> w.copy(wellbore = w.wellbore.copy(bitDepthMdFt = next)) }
+                        val nextMd = (wb.bitDepthMdFt - 100.0).coerceAtLeast(500.0)
+                        viewModel.updateActiveWell { w ->
+                            val sorted = w.drillString.sortedBy { it.orderFromBit }
+                            val lowerSum = sorted.dropLast(1).sumOf { it.lengthFt }
+                            val adjusted = if (sorted.isNotEmpty()) {
+                                sorted.dropLast(1) + sorted.last().copy(lengthFt = (nextMd - lowerSum).coerceAtLeast(30.0))
+                            } else sorted
+                            w.copy(
+                                wellbore = w.wellbore.copy(bitDepthMdFt = nextMd),
+                                drillString = adjusted
+                            )
+                        }
                     },
                     onPlus = {
-                        val next = wb.bitDepthMdFt + 100.0
-                        viewModel.updateActiveWell { w -> w.copy(wellbore = w.wellbore.copy(bitDepthMdFt = next)) }
+                        val nextMd = wb.bitDepthMdFt + 100.0
+                        viewModel.updateActiveWell { w ->
+                            val sorted = w.drillString.sortedBy { it.orderFromBit }
+                            val lowerSum = sorted.dropLast(1).sumOf { it.lengthFt }
+                            val adjusted = if (sorted.isNotEmpty()) {
+                                sorted.dropLast(1) + sorted.last().copy(lengthFt = (nextMd - lowerSum).coerceAtLeast(30.0))
+                            } else sorted
+                            w.copy(
+                                wellbore = w.wellbore.copy(bitDepthMdFt = nextMd),
+                                drillString = adjusted
+                            )
+                        }
                     }
                 )
             }
