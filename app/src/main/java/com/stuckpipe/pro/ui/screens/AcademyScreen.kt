@@ -52,6 +52,7 @@ import com.stuckpipe.pro.domain.engine.AcademyEngine
 import com.stuckpipe.pro.domain.model.LiveSubstitutionSheet
 import com.stuckpipe.pro.ui.components.LiveEquationPanel
 import com.stuckpipe.pro.ui.components.SectionCard
+import com.stuckpipe.pro.ui.components.parseLocalizedDoubleOrNull
 
 /**
  * Dedicated Manual Calculation Academy:
@@ -298,7 +299,7 @@ private fun ManualPracticeTab(language: AppLanguage) {
                                 )
                                 Button(
                                     onClick = {
-                                        val num = inputVal.toDoubleOrNull()
+                                        val num = inputVal.parseLocalizedDoubleOrNull()
                                         if (num != null) {
                                             results[step.id] = AcademyEngine.verifyUserAnswer(step, num)
                                         }

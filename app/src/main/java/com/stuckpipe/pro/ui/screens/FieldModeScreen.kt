@@ -82,8 +82,9 @@ fun FieldModeScreen(
     val fpIn = well.freePointInput
     val comp = state.computed ?: return
 
-    val firstReading = fpIn.readings.firstOrNull() ?: StretchReading("r1", 200.0, 0.0)
-    val lastReading = fpIn.readings.lastOrNull() ?: StretchReading("r2", 300.0, 50.0)
+    val sortedReadings = fpIn.readings.sortedBy { it.hookloadKlb }
+    val firstReading = sortedReadings.firstOrNull() ?: StretchReading("r1", 200.0, 0.0)
+    val lastReading = sortedReadings.lastOrNull() ?: StretchReading("r2", 300.0, 50.0)
     val overpullKlb = (lastReading.hookloadKlb - firstReading.hookloadKlb).coerceAtLeast(10.0)
     val stretchIn = (lastReading.stretchIn - firstReading.stretchIn).coerceAtLeast(1.0)
 
@@ -193,7 +194,7 @@ fun FieldModeScreen(
 
                 FastStepperRow(
                     label = AppStrings.t(lang, "قراءة الاستطالة الكلية (ΔL)", "Total Stretch ΔL"),
-                    displayValue = "${UnitConverter.fmt(UnitConverter.smallLenFromUs(stretchIn, units), 1)} ${UnitConverter.smallLenUnit(units)} (ΔF=${UnitConverter.fmt(overpullKlb, 0)} klb)",
+                    displayValue = "${UnitConverter.fmt(UnitConverter.smallLenFromUs(stretchIn, units), 1)} ${UnitConverter.smallLenUnit(units)} (ΔF=${UnitConverter.fmtForce(overpullKlb, units, 0)})",
                     onMinus = {
                         val next = (lastReading.stretchIn - 2.0).coerceAtLeast(firstReading.stretchIn + 1.0)
                         viewModel.updateActiveWell { w ->
@@ -248,32 +249,10 @@ fun FieldModeScreen(
                     label = AppStrings.t(lang, "عمق الدقاق (Bit Depth MD)", "Bit Depth MD"),
                     displayValue = UnitConverter.fmtDepth(wb.bitDepthMdFt, units),
                     onMinus = {
-                        val nextMd = (wb.bitDepthMdFt - 100.0).coerceAtLeast(500.0)
-                        viewModel.updateActiveWell { w ->
-                            val sorted = w.drillString.sortedBy { it.orderFromBit }
-                            val lowerSum = sorted.dropLast(1).sumOf { it.lengthFt }
-                            val adjusted = if (sorted.isNotEmpty()) {
-                                sorted.dropLast(1) + sorted.last().copy(lengthFt = (nextMd - lowerSum).coerceAtLeast(30.0))
-                            } else sorted
-                            w.copy(
-                                wellbore = w.wellbore.copy(bitDepthMdFt = nextMd),
-                                drillString = adjusted
-                            )
-                        }
+                        viewModel.updateBitDepthSynced((wb.bitDepthMdFt - 100.0).coerceAtLeast(500.0))
                     },
                     onPlus = {
-                        val nextMd = wb.bitDepthMdFt + 100.0
-                        viewModel.updateActiveWell { w ->
-                            val sorted = w.drillString.sortedBy { it.orderFromBit }
-                            val lowerSum = sorted.dropLast(1).sumOf { it.lengthFt }
-                            val adjusted = if (sorted.isNotEmpty()) {
-                                sorted.dropLast(1) + sorted.last().copy(lengthFt = (nextMd - lowerSum).coerceAtLeast(30.0))
-                            } else sorted
-                            w.copy(
-                                wellbore = w.wellbore.copy(bitDepthMdFt = nextMd),
-                                drillString = adjusted
-                            )
-                        }
+                        viewModel.updateBitDepthSynced(wb.bitDepthMdFt + 100.0)
                     }
                 )
             }
@@ -508,12 +487,15 @@ fun FieldModeScreen(
                     ) { tallySingles = it.toInt().coerceAtLeast(0) }
                     NumericField(
                         label = AppStrings.t(lang, "طول الماسورة", "Avg Joint"),
-                        value = avgJt,
-                        unit = "ft",
+                        value = UnitConverter.depthFromUs(avgJt, units),
+                        unit = UnitConverter.depthUnit(units),
                         decimals = 1,
+                        minValue = UnitConverter.depthFromUs(20.0, units),
+                        maxValue = UnitConverter.depthFromUs(45.0, units),
                         modifier = Modifier.weight(1f)
                     ) { v ->
-                        viewModel.updateActiveWell { it.copy(avgJointLengthFt = v.coerceIn(20.0, 45.0)) }
+                        val ft = UnitConverter.depthToUs(v, units).coerceIn(20.0, 45.0)
+                        viewModel.updateActiveWell { it.copy(avgJointLengthFt = ft) }
                     }
                 }
                 Row(

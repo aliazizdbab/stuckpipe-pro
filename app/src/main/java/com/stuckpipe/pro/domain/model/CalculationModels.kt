@@ -174,6 +174,7 @@ data class BackOffInput(
     val targetBackOffMdFt: Double = 9_800.0,
     val desiredLeftHandTorqueFtLbs: Double = 14_000.0,
     val dragAllowanceKlb: Double = 15.0,
+    val useAutoDragFromWellbore: Boolean = true,
     val useNeutralPlusDrag: Boolean = false,
     val checklistStates: Map<String, Boolean> = emptyMap()
 )

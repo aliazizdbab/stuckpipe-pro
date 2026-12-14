@@ -44,6 +44,7 @@ import com.stuckpipe.pro.core.i18n.AppStrings
 import com.stuckpipe.pro.core.units.UnitConverter
 import com.stuckpipe.pro.domain.model.PipeCategory
 import com.stuckpipe.pro.domain.model.TubularSpec
+import com.stuckpipe.pro.ui.components.parseLocalizedDoubleOrNull
 import com.stuckpipe.pro.ui.viewmodel.MainUiState
 import com.stuckpipe.pro.ui.viewmodel.MainViewModel
 import java.util.UUID
@@ -355,11 +356,11 @@ fun CustomTubularDialog(
         },
         confirmButton = {
             Button(onClick = {
-                val odVal = (od.toDoubleOrNull() ?: 5.0).coerceAtLeast(0.5)
-                val idVal = (id.toDoubleOrNull() ?: 4.2).coerceIn(0.1, odVal - 0.1)
-                val wtVal = (wt.toDoubleOrNull() ?: 19.5).coerceAtLeast(0.0)
-                val yVal = (yieldPsi.toDoubleOrNull() ?: 135_000.0).coerceAtLeast(30_000.0)
-                val mutVal = (mut.toDoubleOrNull() ?: 29_000.0).coerceAtLeast(0.0)
+                val odVal = (od.parseLocalizedDoubleOrNull() ?: 5.0).coerceAtLeast(0.5)
+                val idVal = (id.parseLocalizedDoubleOrNull() ?: 4.2).coerceIn(0.1, odVal - 0.1)
+                val wtVal = (wt.parseLocalizedDoubleOrNull() ?: 19.5).coerceAtLeast(0.0)
+                val yVal = (yieldPsi.parseLocalizedDoubleOrNull() ?: 135_000.0).coerceAtLeast(30_000.0)
+                val mutVal = (mut.parseLocalizedDoubleOrNull() ?: 29_000.0).coerceAtLeast(0.0)
                 val wall = ((odVal - idVal) / 2.0).coerceAtLeast(0.05)
                 val aNew = (PI / 4.0) * (odVal * odVal - idVal * idVal)
                 val odPrem = idVal + 2.0 * wall * 0.80
@@ -396,9 +397,9 @@ fun CustomTubularDialog(
                         openEndDispBblPerFt = (disp - cap).coerceAtLeast(0.0),
                         toolJointType = tj,
                         makeUpTorqueFtLbs = mutVal,
-                        jarUpTripKlb = if (category == PipeCategory.DRILLING_JAR) jarUp.toDoubleOrNull() ?: 115.0 else 0.0,
-                        jarDownTripKlb = if (category == PipeCategory.DRILLING_JAR) jarDown.toDoubleOrNull() ?: 65.0 else 0.0,
-                        jarResetLoadKlb = if (category == PipeCategory.DRILLING_JAR) jarReset.toDoubleOrNull() ?: 18.0 else 0.0,
+                        jarUpTripKlb = if (category == PipeCategory.DRILLING_JAR) jarUp.parseLocalizedDoubleOrNull() ?: 115.0 else 0.0,
+                        jarDownTripKlb = if (category == PipeCategory.DRILLING_JAR) jarDown.parseLocalizedDoubleOrNull() ?: 65.0 else 0.0,
+                        jarResetLoadKlb = if (category == PipeCategory.DRILLING_JAR) jarReset.parseLocalizedDoubleOrNull() ?: 18.0 else 0.0,
                         jarType = if (category == PipeCategory.DRILLING_JAR) "Custom" else "",
                         isCustom = true
                     )

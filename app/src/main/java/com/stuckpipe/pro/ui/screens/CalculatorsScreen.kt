@@ -26,6 +26,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -136,7 +137,7 @@ private fun FreePointAndMopTab(state: MainUiState, viewModel: MainViewModel) {
                     )
                     KpiTile(
                         label = AppStrings.t(lang, "التورك الصافي (جسم / MUT)", "Pure Torque (Body / MUT)"),
-                        value = "${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.purePipeBodyTorqueFtLbs, units) / 1000.0, 1)}k / ${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.toolJointMutFtLbs, units) / 1000.0, 1)}k",
+                        value = "${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.purePipeBodyTorqueFtLbs, units) / 1000.0, 1)}k / ${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.toolJointMutFtLbs, units) / 1000.0, 1)}k ${UnitConverter.torqueUnit(units)}",
                         accent = FormulaPalette.VarPurple,
                         modifier = Modifier.weight(1f)
                     )
@@ -152,7 +153,7 @@ private fun FreePointAndMopTab(state: MainUiState, viewModel: MainViewModel) {
                     )
                     KpiTile(
                         label = AppStrings.t(lang, "أقصى تورك عند الشد الحالي (85%/90%)", "Max Torque @Tension (85%/90%)"),
-                        value = "${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.maxAllowableTorqueAtTension85FtLbs, units) / 1000.0, 1)}k / ${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.maxAllowableTorqueAtTension90FtLbs, units) / 1000.0, 1)}k",
+                        value = "${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.maxAllowableTorqueAtTension85FtLbs, units) / 1000.0, 1)}k / ${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.maxAllowableTorqueAtTension90FtLbs, units) / 1000.0, 1)}k ${UnitConverter.torqueUnit(units)}",
                         accent = FormulaPalette.VarCrimson,
                         modifier = Modifier.weight(1f)
                     )
@@ -265,52 +266,56 @@ private fun FreePointAndMopTab(state: MainUiState, viewModel: MainViewModel) {
                 title = AppStrings.t(lang, "قراءات اختبار الاستطالة متعدد النقاط (F / ΔL)", "Multi-Point Stretch Test Readings (Hookload / Stretch)")
             ) {
                 fpIn.readings.forEachIndexed { idx, r ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        NumericField(
-                            label = "F${idx + 1}",
-                            value = UnitConverter.forceFromUs(r.hookloadKlb, units),
-                            unit = UnitConverter.forceUnit(units),
-                            decimals = 1,
-                            modifier = Modifier.weight(1f)
-                        ) { newF ->
-                            val klb = UnitConverter.forceToUs(newF, units)
-                            viewModel.updateActiveWell { w ->
-                                w.copy(freePointInput = w.freePointInput.copy(
-                                    readings = w.freePointInput.readings.map { item ->
-                                        if (item.id == r.id) item.copy(hookloadKlb = klb) else item
-                                    }
-                                ))
-                            }
-                        }
-                        NumericField(
-                            label = "L${idx + 1}",
-                            value = UnitConverter.smallLenFromUs(r.stretchIn, units),
-                            unit = UnitConverter.smallLenUnit(units),
-                            decimals = 2,
-                            modifier = Modifier.weight(1f)
-                        ) { newL ->
-                            val inch = UnitConverter.smallLenToUs(newL, units)
-                            viewModel.updateActiveWell { w ->
-                                w.copy(freePointInput = w.freePointInput.copy(
-                                    readings = w.freePointInput.readings.map { item ->
-                                        if (item.id == r.id) item.copy(stretchIn = inch) else item
-                                    }
-                                ))
-                            }
-                        }
-                        IconButton(onClick = {
-                            if (fpIn.readings.size > 2) {
+                    key(r.id) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            NumericField(
+                                label = "F${idx + 1}",
+                                value = UnitConverter.forceFromUs(r.hookloadKlb, units),
+                                unit = UnitConverter.forceUnit(units),
+                                decimals = 1,
+                                minValue = 0.0,
+                                modifier = Modifier.weight(1f)
+                            ) { newF ->
+                                val klb = UnitConverter.forceToUs(newF, units)
                                 viewModel.updateActiveWell { w ->
                                     w.copy(freePointInput = w.freePointInput.copy(
-                                        readings = w.freePointInput.readings.filterNot { it.id == r.id }
+                                        readings = w.freePointInput.readings.map { item ->
+                                            if (item.id == r.id) item.copy(hookloadKlb = klb) else item
+                                        }
                                     ))
                                 }
                             }
-                        }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                            NumericField(
+                                label = "L${idx + 1}",
+                                value = UnitConverter.smallLenFromUs(r.stretchIn, units),
+                                unit = UnitConverter.smallLenUnit(units),
+                                decimals = 2,
+                                minValue = 0.0,
+                                modifier = Modifier.weight(1f)
+                            ) { newL ->
+                                val inch = UnitConverter.smallLenToUs(newL, units)
+                                viewModel.updateActiveWell { w ->
+                                    w.copy(freePointInput = w.freePointInput.copy(
+                                        readings = w.freePointInput.readings.map { item ->
+                                            if (item.id == r.id) item.copy(stretchIn = inch) else item
+                                        }
+                                    ))
+                                }
+                            }
+                            IconButton(onClick = {
+                                if (fpIn.readings.size > 2) {
+                                    viewModel.updateActiveWell { w ->
+                                        w.copy(freePointInput = w.freePointInput.copy(
+                                            readings = w.freePointInput.readings.filterNot { it.id == r.id }
+                                        ))
+                                    }
+                                }
+                            }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
@@ -346,20 +351,24 @@ private fun FreePointAndMopTab(state: MainUiState, viewModel: MainViewModel) {
                         label = "Warn %",
                         value = fpIn.warningMopPercent,
                         decimals = 0,
+                        minValue = 50.0,
+                        maxValue = 95.0,
                         modifier = Modifier.weight(0.9f)
                     ) { v ->
                         viewModel.updateActiveWell { w ->
-                            w.copy(freePointInput = w.freePointInput.copy(warningMopPercent = v.coerceIn(50.0, 95.0)))
+                            w.copy(freePointInput = w.freePointInput.copy(warningMopPercent = v))
                         }
                     }
                     NumericField(
                         label = "Max %",
                         value = fpIn.maxMopPercent,
                         decimals = 0,
+                        minValue = 60.0,
+                        maxValue = 100.0,
                         modifier = Modifier.weight(0.9f)
                     ) { v ->
                         viewModel.updateActiveWell { w ->
-                            w.copy(freePointInput = w.freePointInput.copy(maxMopPercent = v.coerceIn(60.0, 100.0)))
+                            w.copy(freePointInput = w.freePointInput.copy(maxMopPercent = v))
                         }
                     }
                 }
@@ -507,14 +516,18 @@ private fun PillAndJarTab(state: MainUiState, viewModel: MainViewModel) {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val isSi = units == com.stuckpipe.pro.core.units.UnitSystem.METRIC_SI
+                    val pumpDisplay = if (isSi) pIn.pumpOutputBblPerStroke * 158.9873 else pIn.pumpOutputBblPerStroke
                     NumericField(
                         label = AppStrings.t(lang, "إنتاجية المضخة", "Pump Output"),
-                        value = pIn.pumpOutputBblPerStroke,
-                        unit = "bbl/stk",
-                        decimals = 3,
+                        value = pumpDisplay,
+                        unit = if (isSi) "L/stk" else "bbl/stk",
+                        decimals = if (isSi) 2 else 3,
+                        minValue = if (isSi) 1.0 else 0.01,
                         modifier = Modifier.weight(1f)
                     ) { v ->
-                        viewModel.updateActiveWell { w -> w.copy(pillAndJarInput = w.pillAndJarInput.copy(pumpOutputBblPerStroke = v.coerceAtLeast(0.01))) }
+                        val bblPerStk = if (isSi) v / 158.9873 else v
+                        viewModel.updateActiveWell { w -> w.copy(pillAndJarInput = w.pillAndJarInput.copy(pumpOutputBblPerStroke = bblPerStk.coerceAtLeast(0.01))) }
                     }
                     NumericField(
                         label = AppStrings.t(lang, "خطوط السطح", "Surface Lines"),
@@ -667,24 +680,46 @@ private fun BackOffTab(state: MainUiState, viewModel: MainViewModel) {
                     Text(AppStrings.t(lang, "ضبط تلقائي: أعلى نقطة التحرر / FPIT بـ 2 Joint (~62 ft)", "Auto-Set: 2 Joints (~62 ft) Above Free Point / FPIT"))
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        AppStrings.t(lang, "حساب احتكاك الـ Back-Off تلقائياً من المسار (μ)", "Auto-Compute Back-Off Drag from Survey (μ)"),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = boIn.useAutoDragFromWellbore,
+                        onCheckedChange = { checked ->
+                            viewModel.updateActiveWell { w -> w.copy(backOffInput = w.backOffInput.copy(useAutoDragFromWellbore = checked)) }
+                        }
+                    )
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NumericField(
                         label = AppStrings.t(lang, "العزم اليساري المطلوب LHT", "Desired LHT"),
                         value = UnitConverter.torqueFromUs(boIn.desiredLeftHandTorqueFtLbs, units),
                         unit = UnitConverter.torqueUnit(units),
                         decimals = 0,
+                        minValue = 0.0,
                         modifier = Modifier.weight(1f)
                     ) { v ->
                         viewModel.updateActiveWell { w -> w.copy(backOffInput = w.backOffInput.copy(desiredLeftHandTorqueFtLbs = UnitConverter.torqueToUs(v, units))) }
                     }
-                    NumericField(
-                        label = AppStrings.t(lang, "سماحية الاحتكاك Drag", "Drag Allowance"),
-                        value = UnitConverter.forceFromUs(boIn.dragAllowanceKlb, units),
-                        unit = UnitConverter.forceUnit(units),
-                        decimals = 1,
-                        modifier = Modifier.weight(1f)
-                    ) { v ->
-                        viewModel.updateActiveWell { w -> w.copy(backOffInput = w.backOffInput.copy(dragAllowanceKlb = UnitConverter.forceToUs(v, units))) }
+                    if (!boIn.useAutoDragFromWellbore) {
+                        NumericField(
+                            label = AppStrings.t(lang, "سماحية الاحتكاك اليدوية", "Manual Drag"),
+                            value = UnitConverter.forceFromUs(boIn.dragAllowanceKlb, units),
+                            unit = UnitConverter.forceUnit(units),
+                            decimals = 1,
+                            minValue = 0.0,
+                            modifier = Modifier.weight(1f)
+                        ) { v ->
+                            viewModel.updateActiveWell { w -> w.copy(backOffInput = w.backOffInput.copy(dragAllowanceKlb = UnitConverter.forceToUs(v, units))) }
+                        }
                     }
                 }
 

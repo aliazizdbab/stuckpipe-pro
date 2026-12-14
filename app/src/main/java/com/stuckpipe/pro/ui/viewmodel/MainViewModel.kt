@@ -474,6 +474,37 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Updates Bit Depth MD and keeps the topmost Drill Pipe section synchronized
+     * so Full String Weight, Weight Indicator, and Free Point always reflect the new depth.
+     */
+    fun updateBitDepthSynced(newBitDepthMdFt: Double) {
+        val safeMd = newBitDepthMdFt.coerceAtLeast(100.0)
+        updateActiveWell { w ->
+            val sorted = w.drillString.sortedBy { it.orderFromBit }
+            val lowerSum = sorted.dropLast(1).sumOf { it.lengthFt }
+            val adjusted = if (sorted.isNotEmpty()) {
+                sorted.dropLast(1) + sorted.last().copy(lengthFt = (safeMd - lowerSum).coerceAtLeast(30.0))
+            } else sorted
+            w.copy(
+                wellbore = w.wellbore.copy(bitDepthMdFt = safeMd),
+                drillString = adjusted
+            )
+        }
+    }
+
+    fun updateSurveyStation(updated: com.stuckpipe.pro.domain.model.SurveyStation) {
+        updateActiveWell { w ->
+            w.copy(surveys = w.surveys.map { if (it.id == updated.id) updated else it }.sortedBy { it.mdFt })
+        }
+    }
+
+    fun deleteSurveyStation(stationId: String) {
+        updateActiveWell { w ->
+            w.copy(surveys = w.surveys.filterNot { it.id == stationId })
+        }
+    }
+
     fun setBackOffTwoJointsAboveFreePoint() {
         val st = _uiState.value
         val comp = st.computed ?: return

@@ -86,10 +86,10 @@ object BackOffEngine {
             mappedString, trajectory, bf, 0.0, targetMd
         )
 
-        val drag = if (input.dragAllowanceKlb >= 0.0) {
-            input.dragAllowanceKlb
-        } else {
+        val drag = if (input.useAutoDragFromWellbore) {
             MinimumCurvatureEngine.estimateSoftStringDragKlb(mappedString, trajectory, wellbore, targetMd)
+        } else {
+            input.dragAllowanceKlb.coerceAtLeast(0.0)
         }
 
         val neutralStatic = blk + buoyedWeightAboveKlb

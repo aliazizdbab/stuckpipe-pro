@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -23,8 +24,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,29 +35,45 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.stuckpipe.pro.core.theme.FormulaPalette
 import com.stuckpipe.pro.core.units.UnitConverter
 import com.stuckpipe.pro.domain.model.SafetyStatus
+import kotlin.math.abs
 
 /**
  * Normalizes Arabic-Indic (٠١٢٣٤٥٦٧٨٩), Extended Arabic-Indic (۰۱۲۳۴۵۶۷۸۹),
  * and Arabic decimal/comma separators to standard ASCII numbers before parsing.
  */
-fun String.parseLocalizedDoubleOrNull(): Double? {
+fun String.normalizeNumericInput(): String {
     val sb = StringBuilder(this.length)
-    for (ch in this.trim()) {
+    var hasDot = false
+    for ((idx, ch) in this.trim().withIndex()) {
         when (ch) {
+            in '0'..'9' -> sb.append(ch)
             in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
             in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
-            '٫', '،', ',' -> sb.append('.')
-            '−', '–' -> sb.append('-')
-            else -> sb.append(ch)
+            '.', '٫', '،', ',' -> if (!hasDot) {
+                sb.append('.')
+                hasDot = true
+            }
+            '-', '−', '–' -> if (idx == 0 && sb.isEmpty()) sb.append('-')
+            else -> { /* ignore non-numeric symbols */ }
         }
     }
-    return sb.toString().toDoubleOrNull()
+    return sb.toString()
+}
+
+fun String.parseLocalizedDoubleOrNull(): Double? {
+    val normalized = normalizeNumericInput()
+    if (normalized.isEmpty() || normalized == "." || normalized == "-" || normalized == "-.") return null
+    return normalized.toDoubleOrNull()
 }
 
 @Composable
@@ -86,10 +105,13 @@ fun SectionCard(
 }
 
 /**
- * Focus-aware numeric input field:
- * - Never resets the user's text or cursor while typing (fixes deletion/typing lockup)
- * - Supports both English (0-9) and Arabic (٠-٩) keyboards transparently
- * - Syncs external updates (Undo, Redo, +/- steppers, unit toggle, presets) cleanly when unfocused
+ * Production-grade, Backspace-safe, RTL-safe numeric input field:
+ * - Always renders the numeric editor in LTR so Backspace and decimal points never jump in Arabic RTL mode
+ * - Filters non-numeric characters cleanly and normalizes Arabic (٠-٩) & Persian (۰-۹) digits
+ * - Allows completely clearing the field with Backspace (text = "") without snapping back or corrupting state
+ * - Tracks `lastEmittedValue` so external changes (Preset Chips, Undo/Redo, +/- Steppers, Well Switch, US/SI toggle)
+ *   ALWAYS sync immediately even if the field still holds focus, while the user's own typing/backspacing NEVER fights the cursor!
+ * - Clamping/validation happens cleanly on Done/Blur if minValue/maxValue are provided.
  */
 @Composable
 fun NumericField(
@@ -97,51 +119,89 @@ fun NumericField(
     value: Double,
     unit: String = "",
     decimals: Int = 2,
+    minValue: Double? = null,
+    maxValue: Double? = null,
     modifier: Modifier = Modifier,
     onValueCommitted: (Double) -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
     var text by remember { mutableStateOf(UnitConverter.fmt(value, decimals)) }
     var isFocused by remember { mutableStateOf(false) }
+    var lastEmittedValue by remember { mutableDoubleStateOf(value) }
 
-    // Sync from external state (Undo/Redo, steppers, preset buttons, unit switch) only when NOT actively editing
-    LaunchedEffect(value, decimals, isFocused) {
-        if (!isFocused) {
+    // Sync external value updates (Undo/Redo, Preset Chips, +/- Steppers, Well Switch, Unit Switch)
+    LaunchedEffect(value, decimals) {
+        val isExternalUpdate = abs(value - lastEmittedValue) > 1e-4
+        if (isExternalUpdate || !isFocused) {
             val formatted = UnitConverter.fmt(value, decimals)
-            val parsed = text.parseLocalizedDoubleOrNull()
-            if (parsed == null || kotlin.math.abs(parsed - value) > 1e-4 || text != formatted) {
+            val currentParsed = text.parseLocalizedDoubleOrNull()
+            if (isExternalUpdate || currentParsed == null || abs(currentParsed - value) > 1e-4) {
                 text = formatted
+                lastEmittedValue = value
             }
         }
     }
 
-    OutlinedTextField(
-        value = text,
-        onValueChange = { raw ->
-            text = raw
-            raw.parseLocalizedDoubleOrNull()?.let { num ->
-                if (!num.isNaN() && !num.isInfinite()) {
-                    onValueCommitted(num)
-                }
+    fun commitText(rawText: String, clampAndFormat: Boolean) {
+        val parsed = rawText.parseLocalizedDoubleOrNull()
+        if (parsed != null && !parsed.isNaN() && !parsed.isInfinite()) {
+            val finalVal = if (clampAndFormat) {
+                var v = parsed
+                if (minValue != null) v = maxOf(v, minValue)
+                if (maxValue != null) v = minOf(v, maxValue)
+                v
+            } else {
+                // During live typing, only emit when inside optional bounds (prevents clamping half-typed digits like "8" -> "50")
+                val inMin = minValue == null || parsed >= minValue
+                val inMax = maxValue == null || parsed <= maxValue
+                if (!inMin || !inMax) return
+                parsed
             }
-        },
-        label = { Text(if (unit.isNotBlank()) "$label ($unit)" else label, maxLines = 1) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = modifier.onFocusChanged { focusState ->
-            val nowFocused = focusState.isFocused
-            if (isFocused && !nowFocused) {
-                // On blur: format cleanly or revert to current valid value if cleared completely
-                val parsed = text.parseLocalizedDoubleOrNull()
-                if (parsed != null && !parsed.isNaN() && !parsed.isInfinite()) {
-                    onValueCommitted(parsed)
-                    text = UnitConverter.fmt(parsed, decimals)
-                } else {
-                    text = UnitConverter.fmt(value, decimals)
-                }
+            if (abs(finalVal - lastEmittedValue) > 1e-6) {
+                lastEmittedValue = finalVal
+                onValueCommitted(finalVal)
             }
-            isFocused = nowFocused
+            if (clampAndFormat) {
+                text = UnitConverter.fmt(finalVal, decimals)
+            }
+        } else if (clampAndFormat) {
+            // User cleared field completely and left focus -> restore last valid value cleanly
+            text = UnitConverter.fmt(value, decimals)
+            lastEmittedValue = value
         }
-    )
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { raw ->
+                val cleaned = raw.normalizeNumericInput()
+                text = cleaned
+                if (cleaned.isNotEmpty()) {
+                    commitText(cleaned, clampAndFormat = false)
+                }
+            },
+            label = { Text(if (unit.isNotBlank()) "$label ($unit)" else label, maxLines = 1) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Decimal,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    commitText(text, clampAndFormat = true)
+                    focusManager.clearFocus()
+                }
+            ),
+            modifier = modifier.onFocusChanged { focusState ->
+                val nowFocused = focusState.isFocused
+                if (isFocused && !nowFocused) {
+                    commitText(text, clampAndFormat = true)
+                }
+                isFocused = nowFocused
+            }
+        )
+    }
 }
 
 @Composable

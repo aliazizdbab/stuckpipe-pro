@@ -81,10 +81,12 @@ fun WellBuilderScreen(
     val computed = state.computed
 
     var showNewWellDialog by remember { mutableStateOf(false) }
+    var showDeleteWellDialog by remember { mutableStateOf(false) }
     var showAddSectionDialog by remember { mutableStateOf(false) }
     var replacingSectionId by remember { mutableStateOf<String?>(null) }
     var editingSection by remember { mutableStateOf<DrillStringSection?>(null) }
     var showAddSurveyDialog by remember { mutableStateOf(false) }
+    var editingSurvey by remember { mutableStateOf<SurveyStation?>(null) }
     var showSaveBhaDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -113,6 +115,11 @@ fun WellBuilderScreen(
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text(AppStrings.t(lang, "بئر جديد", "New Well"))
+                    }
+                    if (state.wellCases.size > 1) {
+                        IconButton(onClick = { showDeleteWellDialog = true }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete Well", tint = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
@@ -166,9 +173,10 @@ fun WellBuilderScreen(
                         value = UnitConverter.depthFromUs(wb.bitDepthMdFt, units),
                         unit = UnitConverter.depthUnit(units),
                         decimals = 0,
+                        minValue = 50.0,
                         modifier = Modifier.weight(1f)
                     ) { v ->
-                        viewModel.updateActiveWell { it.copy(wellbore = it.wellbore.copy(bitDepthMdFt = UnitConverter.depthToUs(v, units))) }
+                        viewModel.updateBitDepthSynced(UnitConverter.depthToUs(v, units))
                     }
                     NumericField(
                         label = AppStrings.t(lang, "حذاء التغليف Shoe", "Casing Shoe"),
@@ -278,9 +286,11 @@ fun WellBuilderScreen(
                             label = AppStrings.t(lang, "معامل الاحتكاك μ", "Friction Factor μ"),
                             value = wb.frictionFactorMu,
                             decimals = 2,
+                            minValue = 0.05,
+                            maxValue = 0.60,
                             modifier = Modifier.weight(1f)
                         ) { v ->
-                            viewModel.updateActiveWell { it.copy(wellbore = it.wellbore.copy(frictionFactorMu = v.coerceIn(0.05, 0.6))) }
+                            viewModel.updateActiveWell { it.copy(wellbore = it.wellbore.copy(frictionFactorMu = v)) }
                         }
                     } else {
                         NumericField(
@@ -317,27 +327,43 @@ fun WellBuilderScreen(
                 }
             ) {
                 val traj = computed?.trajectory ?: emptyList()
+                val rawByMd = well.surveys.associateBy { it.mdFt }
                 traj.forEach { pt ->
+                    val matchingRaw = rawByMd[pt.mdFt]
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                "MD ${UnitConverter.fmtDepth(pt.mdFt, units)} → TVD ${UnitConverter.fmtDepth(pt.tvdFt, units)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                "Inc ${UnitConverter.fmt(pt.inclinationDeg, 1)}° | Azm ${UnitConverter.fmt(pt.azimuthDeg, 0)}° | DLS ${UnitConverter.fmt(pt.dlsDegPer100Ft, 1)}°",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "MD ${UnitConverter.fmtDepth(pt.mdFt, units)} → TVD ${UnitConverter.fmtDepth(pt.tvdFt, units)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "Inc ${UnitConverter.fmt(pt.inclinationDeg, 1)}° | Azm ${UnitConverter.fmt(pt.azimuthDeg, 0)}° | DLS ${UnitConverter.fmt(pt.dlsDegPer100Ft, 1)}°",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (matchingRaw != null) {
+                                Row {
+                                    IconButton(onClick = { editingSurvey = matchingRaw }) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Edit Survey", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                    if (well.surveys.size > 1) {
+                                        IconButton(onClick = { viewModel.deleteSurveyStation(matchingRaw.id) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete Survey", tint = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -545,33 +571,66 @@ fun WellBuilderScreen(
         )
     }
 
-    // Dialog: Add Survey Station
-    if (showAddSurveyDialog) {
-        var mdText by remember { mutableStateOf("10000") }
-        var incText by remember { mutableStateOf("25.0") }
-        var azmText by remember { mutableStateOf("120.0") }
+    // Dialog: Delete Well Confirmation
+    if (showDeleteWellDialog) {
         AlertDialog(
-            onDismissRequest = { showAddSurveyDialog = false },
-            title = { Text(AppStrings.t(lang, "إضافة نقطة مسح اتجاهي", "Add Survey Station")) },
+            onDismissRequest = { showDeleteWellDialog = false },
+            title = { Text(AppStrings.t(lang, "حذف حالة البئر", "Delete Well Case")) },
+            text = { Text(AppStrings.t(lang, "هل أنت متأكد من حذف «${well.name}»؟", "Are you sure you want to delete '${well.name}'?")) },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.deleteWell(well.id)
+                    showDeleteWellDialog = false
+                }) { Text(AppStrings.t(lang, "حذف", "Delete")) }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteWellDialog = false }) { Text(AppStrings.t(lang, "إلغاء", "Cancel")) } }
+        )
+    }
+
+    // Dialog: Add or Edit Survey Station (Arabic & English numerals supported)
+    if (showAddSurveyDialog || editingSurvey != null) {
+        val existing = editingSurvey
+        var mdText by remember(existing?.id) {
+            mutableStateOf(UnitConverter.fmt(UnitConverter.depthFromUs(existing?.mdFt ?: 10000.0, units), 0))
+        }
+        var incText by remember(existing?.id) {
+            mutableStateOf(UnitConverter.fmt(existing?.inclinationDeg ?: 25.0, 1))
+        }
+        var azmText by remember(existing?.id) {
+            mutableStateOf(UnitConverter.fmt(existing?.azimuthDeg ?: 120.0, 1))
+        }
+        AlertDialog(
+            onDismissRequest = { showAddSurveyDialog = false; editingSurvey = null },
+            title = {
+                Text(
+                    if (existing != null) AppStrings.t(lang, "تعديل نقطة المسح الاتجاهي", "Edit Survey Station")
+                    else AppStrings.t(lang, "إضافة نقطة مسح اتجاهي", "Add Survey Station")
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(mdText, { mdText = it }, label = { Text("MD (${UnitConverter.depthUnit(units)})") })
-                    OutlinedTextField(incText, { incText = it }, label = { Text("Inclination (°)") })
-                    OutlinedTextField(azmText, { azmText = it }, label = { Text("Azimuth (°)") })
+                    OutlinedTextField(mdText, { mdText = it }, label = { Text("MD (${UnitConverter.depthUnit(units)})") }, singleLine = true)
+                    OutlinedTextField(incText, { incText = it }, label = { Text("Inclination (°)") }, singleLine = true)
+                    OutlinedTextField(azmText, { azmText = it }, label = { Text("Azimuth (°)") }, singleLine = true)
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val md = UnitConverter.depthToUs(mdText.toDoubleOrNull() ?: 5000.0, units)
-                    val inc = (incText.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 120.0)
-                    val azm = (azmText.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 360.0)
-                    viewModel.updateActiveWell { w ->
-                        w.copy(surveys = w.surveys + SurveyStation("sv_${UUID.randomUUID().toString().take(6)}", md, inc, azm))
+                    val md = UnitConverter.depthToUs(mdText.parseLocalizedDoubleOrNull() ?: (existing?.mdFt ?: 5000.0), units).coerceAtLeast(0.0)
+                    val inc = (incText.parseLocalizedDoubleOrNull() ?: (existing?.inclinationDeg ?: 0.0)).coerceIn(0.0, 120.0)
+                    val azm = (azmText.parseLocalizedDoubleOrNull() ?: (existing?.azimuthDeg ?: 0.0)).coerceIn(0.0, 360.0)
+                    if (existing != null) {
+                        viewModel.updateSurveyStation(existing.copy(mdFt = md, inclinationDeg = inc, azimuthDeg = azm))
+                    } else {
+                        viewModel.updateActiveWell { w ->
+                            w.copy(surveys = (w.surveys + SurveyStation("sv_${UUID.randomUUID().toString().take(6)}", md, inc, azm)).sortedBy { it.mdFt })
+                        }
                     }
                     showAddSurveyDialog = false
-                }) { Text(AppStrings.t(lang, "إضافة", "Add")) }
+                    editingSurvey = null
+                }) { Text(AppStrings.t(lang, if (existing != null) "حفظ" else "إضافة", if (existing != null) "Save" else "Add")) }
             },
-            dismissButton = { TextButton(onClick = { showAddSurveyDialog = false }) { Text(AppStrings.t(lang, "إلغاء", "Cancel")) } }
+            dismissButton = { TextButton(onClick = { showAddSurveyDialog = false; editingSurvey = null }) { Text(AppStrings.t(lang, "إلغاء", "Cancel")) } }
         )
     }
 
@@ -667,7 +726,7 @@ fun WellBuilderScreen(
                                     if (repId != null) {
                                         viewModel.replaceSectionWithSpec(repId, spec)
                                     } else {
-                                        val lenFt = UnitConverter.depthToUs(lengthText.toDoubleOrNull() ?: 300.0, units).coerceAtLeast(1.0)
+                                        val lenFt = UnitConverter.depthToUs(lengthText.parseLocalizedDoubleOrNull() ?: 300.0, units).coerceAtLeast(1.0)
                                         viewModel.updateActiveWell { w ->
                                             val nextOrd = (w.drillString.maxOfOrNull { it.orderFromBit } ?: -1) + 1
                                             val sec = ApiCatalogSeed.toSection(spec, nextOrd, lenFt)
@@ -767,7 +826,7 @@ fun WellBuilderScreen(
                             value = lenText,
                             onValueChange = {
                                 lenText = it
-                                it.toDoubleOrNull()?.let { l ->
+                                it.parseLocalizedDoubleOrNull()?.let { l ->
                                     jointsText = UnitConverter.fmt(l / well.avgJointLengthFt.coerceAtLeast(1.0), 1)
                                 }
                             },
@@ -779,7 +838,7 @@ fun WellBuilderScreen(
                             value = jointsText,
                             onValueChange = {
                                 jointsText = it
-                                it.toDoubleOrNull()?.let { jts ->
+                                it.parseLocalizedDoubleOrNull()?.let { jts ->
                                     lenText = UnitConverter.fmt(jts * well.avgJointLengthFt, 1)
                                 }
                             },
@@ -819,8 +878,8 @@ fun WellBuilderScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    val odVal = (odText.toDoubleOrNull() ?: sec.odIn).coerceAtLeast(0.5)
-                    val idVal = (idText.toDoubleOrNull() ?: sec.idIn).coerceIn(0.1, odVal - 0.1)
+                    val odVal = (odText.parseLocalizedDoubleOrNull() ?: sec.odIn).coerceAtLeast(0.5)
+                    val idVal = (idText.parseLocalizedDoubleOrNull() ?: sec.idIn).coerceIn(0.1, odVal - 0.1)
                     val wall = (odVal - idVal) / 2.0
                     val aNew = (PI / 4.0) * (odVal * odVal - idVal * idVal)
                     val odPrem = idVal + 2.0 * wall * 0.80
@@ -830,19 +889,19 @@ fun WellBuilderScreen(
                     viewModel.updateSection(
                         sec.copy(
                             name = name.ifBlank { sec.name },
-                            lengthFt = (lenText.toDoubleOrNull() ?: sec.lengthFt).coerceAtLeast(0.5),
+                            lengthFt = (lenText.parseLocalizedDoubleOrNull() ?: sec.lengthFt).coerceAtLeast(0.5),
                             odIn = odVal,
                             idIn = idVal,
-                            nominalWeightPpf = (wtText.toDoubleOrNull() ?: sec.nominalWeightPpf).coerceAtLeast(0.0),
-                            makeUpTorqueFtLbs = (mutText.toDoubleOrNull() ?: sec.makeUpTorqueFtLbs).coerceAtLeast(0.0),
+                            nominalWeightPpf = (wtText.parseLocalizedDoubleOrNull() ?: sec.nominalWeightPpf).coerceAtLeast(0.0),
+                            makeUpTorqueFtLbs = (mutText.parseLocalizedDoubleOrNull() ?: sec.makeUpTorqueFtLbs).coerceAtLeast(0.0),
                             wearClass = wear,
                             areaNewSqIn = aNew,
                             areaPremiumSqIn = aPrem,
                             areaClass2SqIn = aC2,
                             tensilePremiumLbs = aPrem * sec.minYieldPsi,
-                            jarUpTripKlb = jarUpText.toDoubleOrNull() ?: sec.jarUpTripKlb,
-                            jarDownTripKlb = jarDnText.toDoubleOrNull() ?: sec.jarDownTripKlb,
-                            jarResetLoadKlb = jarRstText.toDoubleOrNull() ?: sec.jarResetLoadKlb
+                            jarUpTripKlb = jarUpText.parseLocalizedDoubleOrNull() ?: sec.jarUpTripKlb,
+                            jarDownTripKlb = jarDnText.parseLocalizedDoubleOrNull() ?: sec.jarDownTripKlb,
+                            jarResetLoadKlb = jarRstText.parseLocalizedDoubleOrNull() ?: sec.jarResetLoadKlb
                         )
                     )
                     editingSection = null

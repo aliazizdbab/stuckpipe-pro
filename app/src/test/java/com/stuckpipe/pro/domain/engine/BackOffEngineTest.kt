@@ -32,7 +32,12 @@ class BackOffEngineTest {
         val mapped = MinimumCurvatureEngine.mapDrillString(listOf(dp), 10000.0)
 
         val res = BackOffEngine.calculate(
-            BackOffInput(targetBackOffMdFt = 8000.0, desiredLeftHandTorqueFtLbs = 12000.0, dragAllowanceKlb = 10.0),
+            BackOffInput(
+                targetBackOffMdFt = 8000.0,
+                desiredLeftHandTorqueFtLbs = 12000.0,
+                dragAllowanceKlb = 10.0,
+                useAutoDragFromWellbore = false
+            ),
             mapped, traj, wb
         )
 
@@ -41,11 +46,30 @@ class BackOffEngineTest {
         assertEquals(154.8, res.neutralHookloadLowDragKlb, 0.2)
         assertEquals(174.8, res.neutralHookloadHighDragKlb, 0.2)
 
-        // Safe LHT = 80% of 29,000 = 23,200 ft-lbs
+        // Safe LHT = 80% of 29,000 = 23,200 ft-lbs; 65% recommended = 18,850 ft-lbs
         assertEquals(23200.0, res.maxSafeLeftHandTorqueFtLbs, 1.0)
+        assertEquals(18850.0, res.recommendedLht65FtLbs, 1.0)
         assertFalse(res.exceedsSafeLht)
 
         // Turns should be positive and around ~8–10 turns for 8,000 ft of 5" Premium DP at 12,000 ft-lbs
         assertTrue(res.twistTurns in 7.0..11.5)
+    }
+
+    @Test
+    fun autoDragFromSurveyUpdatesBackOffNeutralWindowInDeviatedWell() {
+        val base = com.stuckpipe.pro.data.local.ApiCatalogSeed.defaultWellCases().first()
+        val traj = MinimumCurvatureEngine.computeTrajectory(base.surveys, base.wellbore.bitDepthMdFt)
+        val mapped = MinimumCurvatureEngine.mapDrillString(base.drillString, base.wellbore.bitDepthMdFt)
+        val resLowMu = BackOffEngine.calculate(
+            base.backOffInput.copy(useAutoDragFromWellbore = true),
+            mapped, traj, base.wellbore.copy(frictionFactorMu = 0.15)
+        )
+        val resHighMu = BackOffEngine.calculate(
+            base.backOffInput.copy(useAutoDragFromWellbore = true),
+            mapped, traj, base.wellbore.copy(frictionFactorMu = 0.35)
+        )
+        val spanLow = resLowMu.neutralHookloadHighDragKlb - resLowMu.neutralHookloadLowDragKlb
+        val spanHigh = resHighMu.neutralHookloadHighDragKlb - resHighMu.neutralHookloadLowDragKlb
+        assertTrue("Higher friction mu must widen Back-Off drag window", spanHigh > spanLow)
     }
 }

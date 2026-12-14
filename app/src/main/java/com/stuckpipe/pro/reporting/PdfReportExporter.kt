@@ -69,16 +69,18 @@ object PdfReportExporter {
             page?.let { doc.finishPage(it) }
             pageNum++
             val info = PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create()
-            page = doc.startPage(info)
-            canvas = page!!.canvas
-            canvas!!.drawColor(Color.WHITE)
+            val newPage = doc.startPage(info)
+            page = newPage
+            val c = newPage.canvas
+            canvas = c
+            c.drawColor(Color.WHITE)
             // Subtle page footer
             val fp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#64748B")
                 textSize = 18f
             }
-            canvas!!.drawText("StuckPipe Pro Engineering Report — ${wellCase.metadata.wellName}  |  $timestamp", MARGIN, PAGE_H - 32f, fp)
-            canvas!!.drawText("Page $pageNum", PAGE_W - MARGIN - 75f, PAGE_H - 32f, fp)
+            c.drawText("StuckPipe Pro Engineering Report — ${wellCase.metadata.wellName}  |  $timestamp", MARGIN, PAGE_H - 32f, fp)
+            c.drawText("Page $pageNum", PAGE_W - MARGIN - 75f, PAGE_H - 32f, fp)
             cursorY = MARGIN
         }
 
@@ -107,10 +109,11 @@ object PdfReportExporter {
                 .setLineSpacing(6f, 1.0f)
                 .build()
             ensureSpace(layout.height + extraBottom)
-            canvas!!.save()
-            canvas!!.translate(MARGIN, cursorY)
-            layout.draw(canvas!!)
-            canvas!!.restore()
+            val c = canvas!!
+            c.save()
+            c.translate(MARGIN, cursorY)
+            layout.draw(c)
+            c.restore()
             cursorY += layout.height + extraBottom
         }
 
@@ -139,7 +142,6 @@ object PdfReportExporter {
         }
 
         fun drawKeyValueTable(rows: List<Pair<String, String>>) {
-            val rowH = 38f
             val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#CBD5E1")
                 style = Paint.Style.STROKE
@@ -148,23 +150,46 @@ object PdfReportExporter {
             val altFill = Paint().apply { color = Color.parseColor("#F8FAFC") }
             val keyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#1E293B")
-                textSize = 20f
+                textSize = 19f
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             }
             val valPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#0F172A")
-                textSize = 20f
+                textSize = 19f
             }
+            val col1W = (CONTENT_W * 0.42f).toInt()
+            val col2W = (CONTENT_W * 0.58f).toInt()
+            val pad = 10f
+
             rows.forEachIndexed { idx, (k, v) ->
+                val kLayout = StaticLayout.Builder.obtain(k, 0, k.length, keyPaint, (col1W - 2 * pad).toInt().coerceAtLeast(60))
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setLineSpacing(3f, 1.0f)
+                    .build()
+                val vLayout = StaticLayout.Builder.obtain(v, 0, v.length, valPaint, (col2W - 2 * pad).toInt().coerceAtLeast(60))
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setLineSpacing(3f, 1.0f)
+                    .build()
+                val rowH = maxOf(kLayout.height, vLayout.height).toFloat() + 18f
+
                 ensureSpace(rowH + 4f)
                 val c = canvas!!
                 if (idx % 2 == 0) {
                     c.drawRect(MARGIN, cursorY, PAGE_W - MARGIN, cursorY + rowH, altFill)
                 }
                 c.drawRect(MARGIN, cursorY, PAGE_W - MARGIN, cursorY + rowH, border)
-                c.drawLine(MARGIN + CONTENT_W * 0.45f, cursorY, MARGIN + CONTENT_W * 0.45f, cursorY + rowH, border)
-                c.drawText(k, MARGIN + 12f, cursorY + 26f, keyPaint)
-                c.drawText(v, MARGIN + CONTENT_W * 0.45f + 12f, cursorY + 26f, valPaint)
+                c.drawLine(MARGIN + col1W, cursorY, MARGIN + col1W, cursorY + rowH, border)
+
+                c.save()
+                c.translate(MARGIN + pad, cursorY + 9f)
+                kLayout.draw(c)
+                c.restore()
+
+                c.save()
+                c.translate(MARGIN + col1W + pad, cursorY + 9f)
+                vLayout.draw(c)
+                c.restore()
+
                 cursorY += rowH
             }
             cursorY += 16f
@@ -191,8 +216,9 @@ object PdfReportExporter {
             ensureSpace(targetH + 60f)
             drawWrappedText(caption.forReport(lang), size = 21f, bold = true, extraBottom = 8f)
             val dst = RectF(MARGIN, cursorY, MARGIN + targetW, cursorY + targetH)
-            canvas!!.drawBitmap(bitmap, Rect(0, 0, bitmap.width, bitmap.height), dst, Paint(Paint.FILTER_BITMAP_FLAG))
-            canvas!!.drawRect(dst, Paint().apply {
+            val c = canvas!!
+            c.drawBitmap(bitmap, Rect(0, 0, bitmap.width, bitmap.height), dst, Paint(Paint.FILTER_BITMAP_FLAG))
+            c.drawRect(dst, Paint().apply {
                 color = Color.parseColor("#94A3B8")
                 style = Paint.Style.STROKE
                 strokeWidth = 2f
