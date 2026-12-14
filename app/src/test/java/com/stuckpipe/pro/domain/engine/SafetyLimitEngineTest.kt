@@ -51,5 +51,12 @@ class SafetyLimitEngineTest {
         )
         assertTrue(torqueRes.combinedTensionLimitAtTorqueKlb < safeRes.combinedTensionLimitAtTorqueKlb)
         assertEquals(SafetyStatus.CRITICAL, torqueRes.status)
+
+        // Verify standalone vs combined torque limits at current tension:
+        // Pure torque limit must be capped by Tool Joint MUT (29,000 ft-lbs)
+        assertEquals(29000.0, safeRes.toolJointMutFtLbs, 1.0)
+        assertTrue(safeRes.governingPureTorqueFtLbs <= 29000.0)
+        // High tension (480 klb top tension) must reduce allowable torque compared to 300 klb
+        assertTrue(torqueRes.maxAllowableTorqueAtTension100FtLbs <= safeRes.maxAllowableTorqueAtTension100FtLbs)
     }
 }

@@ -33,11 +33,13 @@ object AppStrings {
         if (lang == AppLanguage.AR) ar else en
 
     val appTitle = BiText("StuckPipe Pro — هندسة الاستعصاء", "StuckPipe Pro")
-    val navWell = BiText("البئر والعمود", "Well & String")
+    val navField = BiText("الميدان", "Field")
+    val navWell = BiText("البئر والـ BHA", "Well & BHA")
     val navCalculators = BiText("الحاسبات", "Calculators")
     val navDiagnostics = BiText("التشخيص والتقرير", "Diag & Report")
-    val navCatalog = BiText("كتالوج API", "API Catalog")
+    val navCatalog = BiText("الكتالوج", "API Catalog")
     val navAcademy = BiText("الأكاديمية", "Academy")
+    val navTools = BiText("الكتالوج والتعلم", "Catalog & Learn")
 
     val save = BiText("حفظ", "Save")
     val saved = BiText("محفوظ", "Saved")

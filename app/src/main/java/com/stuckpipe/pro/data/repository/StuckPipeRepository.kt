@@ -40,14 +40,21 @@ class StuckPipeRepository @Inject constructor(
     }
 
     suspend fun ensureSeeded() {
-        if (tubularDao.count() == 0) {
-            val specs = ApiCatalogSeed.defaultTubularCatalog()
-            tubularDao.upsertAll(specs.map { it.toEntity() })
+        // Non-destructive catalog upgrade: insert any newly added API seed items while preserving custom user items
+        val existingTubularIds = tubularDao.getAllOnce().map { it.id }.toSet()
+        val missingTubulars = ApiCatalogSeed.defaultTubularCatalog()
+            .filter { it.id !in existingTubularIds }
+        if (missingTubulars.isNotEmpty()) {
+            tubularDao.upsertAll(missingTubulars.map { it.toEntity() })
         }
-        if (bhaTemplateDao.count() == 0) {
-            val templates = ApiCatalogSeed.defaultBhaTemplates()
-            bhaTemplateDao.upsertAll(templates.map { it.toEntity() })
+
+        val existingTplIds = bhaTemplateDao.getAllOnce().map { it.id }.toSet()
+        val missingTemplates = ApiCatalogSeed.defaultBhaTemplates()
+            .filter { it.id !in existingTplIds }
+        if (missingTemplates.isNotEmpty()) {
+            bhaTemplateDao.upsertAll(missingTemplates.map { it.toEntity() })
         }
+
         if (wellCaseDao.count() == 0) {
             val cases = ApiCatalogSeed.defaultWellCases()
             wellCaseDao.upsertAll(cases.map { it.toEntity() })

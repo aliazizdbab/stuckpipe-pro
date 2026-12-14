@@ -167,6 +167,8 @@ object DocxReportExporter {
                 "Free Point Band (80%–100%)" to "${UnitConverter.fmtDepth(freePoint.freePointPremiumFt, unitSystem)} – ${UnitConverter.fmtDepth(freePoint.freePointNewFt, unitSystem)} (R²=${UnitConverter.fmt(freePoint.rSquared, 3)})",
                 "API RP 7G MOP Status" to "${safety.status.name} — Top Tension ${UnitConverter.fmtForce(safety.actualTopTensionKlb, unitSystem)} (${UnitConverter.fmt(safety.percentOfYield, 1)}% Yield)",
                 "Max Safe Hookload (85% / 90%)" to "${UnitConverter.fmtForce(safety.maxSafeHookload85Klb, unitSystem)} / ${UnitConverter.fmtForce(safety.maxSafeHookload90Klb, unitSystem)}",
+                "Pure vs. Combined Torque (90%)" to "Pure: ${UnitConverter.fmtTorque(safety.governingPureTorqueFtLbs, unitSystem)} | Remaining @Tension: ${UnitConverter.fmtTorque(safety.maxAllowableTorqueAtTension90FtLbs, unitSystem)}",
+                "Wireline FPIT / Jar Blows" to "FPIT: ${wellCase.wirelineFpitMdFt?.let { UnitConverter.fmtDepth(it, unitSystem) } ?: "N/A"} | Jar Blows: UP ${wellCase.jarBlowsUp} / DOWN ${wellCase.jarBlowsDown}",
                 "Spotting Pill & Displacement" to "Pill: ${UnitConverter.fmtVolume(pill.totalPillVolumeBbl, unitSystem)} (${pill.pillPumpStrokes} stk) | Disp: ${UnitConverter.fmtVolume(pill.displacementVolumeBbl, unitSystem)} (${pill.displacementStrokes} stk)",
                 "Well Control After Pill" to "${pill.wellControlRisk.name} — ΔPh=${UnitConverter.fmtPressure(pill.deltaHydrostaticPsi, unitSystem)}, Overbalance=${UnitConverter.fmtPressure(pill.overbalanceAfterPillPsi, unitSystem)}",
                 "Back-Off Target & Neutral HL" to "@ ${UnitConverter.fmtDepth(backOff.targetMdFt, unitSystem)} → ${UnitConverter.fmtForce(backOff.neutralPointHookloadKlb, unitSystem)} | ${UnitConverter.fmt(backOff.twistTurns, 2)} LHT turns"
@@ -214,8 +216,19 @@ object DocxReportExporter {
             }
         }
 
-        // 6. Sign-off
-        sectionHeader(BiText("6. اعتماد وتوقيعات موقع الحفر", "6. Formal Rig-Site Sign-Off Block"))
+        // 6. Incident Timeline & Shift Log
+        if (wellCase.incidentLog.isNotEmpty()) {
+            val evFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+            sectionHeader(BiText("6. سجل أحداث الاستعصاء والضربات الزمني", "6. Stuck Pipe Incident Timeline & Shift Log"))
+            table(
+                wellCase.incidentLog.map { ev ->
+                    "${evFmt.format(Date(ev.timestampMillis))} (${ev.type.labelEn})" to ev.note
+                }
+            )
+        }
+
+        // 7. Sign-off
+        sectionHeader(BiText("7. اعتماد وتوقيعات موقع الحفر", "7. Formal Rig-Site Sign-Off Block"))
         table(
             listOf(
                 "Driller / الحفار" to "${wellCase.metadata.drillerName.ifBlank { "____________________" }}  Sign: __________",

@@ -105,15 +105,74 @@ private fun FreePointAndMopTab(state: MainUiState, viewModel: MainViewModel) {
                 status = safety.status,
                 title = AppStrings.t(
                     lang,
-                    "حالة السلامة API RP 7G: ${safety.status.name} (${UnitConverter.fmt(safety.percentOfYield, 1)}% من خضوع الشد)",
-                    "API RP 7G Safety Status: ${safety.status.name} (${UnitConverter.fmt(safety.percentOfYield, 1)}% of Premium Yield)"
+                    "حالة السلامة API RP 7G: ${safety.status.name} (شد ${UnitConverter.fmt(safety.percentOfYield, 1)}% | عزم ${UnitConverter.fmt(safety.torqueUtilizationPercent, 1)}%)",
+                    "API RP 7G Safety Status: ${safety.status.name} (Tension ${UnitConverter.fmt(safety.percentOfYield, 1)}% | Torque ${UnitConverter.fmt(safety.torqueUtilizationPercent, 1)}%)"
                 ),
                 detail = AppStrings.t(
                     lang,
-                    "الشد الفعلي بأعلى وصلة = ${UnitConverter.fmtForce(safety.actualTopTensionKlb, units)} | الحد الآمن 85%: ${UnitConverter.fmtForce(safety.maxSafeHookload85Klb, units)} | 90%: ${UnitConverter.fmtForce(safety.maxSafeHookload90Klb, units)}",
-                    "Actual Top Tension = ${UnitConverter.fmtForce(safety.actualTopTensionKlb, units)} | Safe HL 85%: ${UnitConverter.fmtForce(safety.maxSafeHookload85Klb, units)} | 90%: ${UnitConverter.fmtForce(safety.maxSafeHookload90Klb, units)}"
+                    "الشد الفعلي بأعلى وصلة = ${UnitConverter.fmtForce(safety.actualTopTensionKlb, units)} | أقصى عزم متبقٍ 90% عند الشد الحالي = ${UnitConverter.fmtTorque(safety.maxAllowableTorqueAtTension90FtLbs, units)}",
+                    "Actual Top Tension = ${UnitConverter.fmtForce(safety.actualTopTensionKlb, units)} | Remaining Safe Torque @90% = ${UnitConverter.fmtTorque(safety.maxAllowableTorqueAtTension90FtLbs, units)}"
                 )
             )
+        }
+
+        // Dedicated Standalone vs Combined Tension & Torque Matrix Card
+        item {
+            SectionCard(
+                title = AppStrings.t(lang, "حدود الشد والتورك المسموحة (منفرداً ومجتمعاً — API RP 7G)", "Allowed Tension & Torque Limits (Standalone & Combined)"),
+                subtitle = AppStrings.t(
+                    lang,
+                    "يقارن قدرة الأنبوب للشد وحده، والتورك وحده (جسم الأنبوب مقابل MUT)، وتأثير تطبيق الشد والتورك معاً",
+                    "Shows pure axial tension alone, pure torque alone (Body vs. MUT), and bidirectional combined limits"
+                )
+            ) {
+                Text(AppStrings.t(lang, "1. الحدود منفردة (كلٌّ على حدة):", "1. Standalone Limits (Applied Individually):"), style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KpiTile(
+                        label = AppStrings.t(lang, "الشد الصافي 85% / 90%", "Pure Tension 85%/90%"),
+                        value = "${UnitConverter.fmt(UnitConverter.forceFromUs(safety.pureTensionLimit85Klb, units), 0)} / ${UnitConverter.fmtForce(safety.pureTensionLimit90Klb, units)}",
+                        accent = FormulaPalette.VarBlue,
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiTile(
+                        label = AppStrings.t(lang, "التورك الصافي (جسم / MUT)", "Pure Torque (Body / MUT)"),
+                        value = "${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.purePipeBodyTorqueFtLbs, units) / 1000.0, 1)}k / ${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.toolJointMutFtLbs, units) / 1000.0, 1)}k",
+                        accent = FormulaPalette.VarPurple,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text(AppStrings.t(lang, "2. الحدود مجتمعة (عند تطبيق الشد والتورك معاً):", "2. Combined Limits (Tension + Torque Simultaneously):"), style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KpiTile(
+                        label = AppStrings.t(lang, "أقصى شد عند التورك المطبق (85%/90%)", "Max Tension @Torque (85%/90%)"),
+                        value = "${UnitConverter.fmt(UnitConverter.forceFromUs(safety.combinedTensionLimit85Klb, units), 0)} / ${UnitConverter.fmtForce(safety.combinedTensionLimit90Klb, units)}",
+                        accent = FormulaPalette.VarAmber,
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiTile(
+                        label = AppStrings.t(lang, "أقصى تورك عند الشد الحالي (85%/90%)", "Max Torque @Tension (85%/90%)"),
+                        value = "${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.maxAllowableTorqueAtTension85FtLbs, units) / 1000.0, 1)}k / ${UnitConverter.fmt(UnitConverter.torqueFromUs(safety.maxAllowableTorqueAtTension90FtLbs, units) / 1000.0, 1)}k",
+                        accent = FormulaPalette.VarCrimson,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KpiTile(
+                        label = AppStrings.t(lang, "أقصى حمل خطاف آمن مع التورك (90%)", "Safe Hookload @Torque (90%)"),
+                        value = UnitConverter.fmtForce(safety.combinedMaxHookloadAtTorqueKlb, units),
+                        accent = FormulaPalette.VarTeal,
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiTile(
+                        label = AppStrings.t(lang, "أقصى حمل خطاف آمن بدون تورك (90%)", "Safe Hookload Pure (90%)"),
+                        value = UnitConverter.fmtForce(safety.maxSafeHookload90Klb, units),
+                        accent = FormulaPalette.SafeGreen,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
         // Sensitivity Band KPIs
@@ -599,6 +658,13 @@ private fun BackOffTab(state: MainUiState, viewModel: MainViewModel) {
                     modifier = Modifier.fillMaxWidth()
                 ) { v ->
                     viewModel.updateActiveWell { w -> w.copy(backOffInput = w.backOffInput.copy(targetBackOffMdFt = UnitConverter.depthToUs(v, units))) }
+                }
+
+                OutlinedButton(
+                    onClick = viewModel::setBackOffTwoJointsAboveFreePoint,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(AppStrings.t(lang, "ضبط تلقائي: أعلى نقطة التحرر / FPIT بـ 2 Joint (~62 ft)", "Auto-Set: 2 Joints (~62 ft) Above Free Point / FPIT"))
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

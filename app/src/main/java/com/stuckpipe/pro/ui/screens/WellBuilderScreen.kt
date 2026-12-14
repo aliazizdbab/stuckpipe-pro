@@ -16,10 +16,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -46,6 +53,7 @@ import com.stuckpipe.pro.core.i18n.AppStrings
 import com.stuckpipe.pro.core.theme.FormulaPalette
 import com.stuckpipe.pro.core.units.UnitConverter
 import com.stuckpipe.pro.data.local.ApiCatalogSeed
+import com.stuckpipe.pro.domain.model.DrillStringSection
 import com.stuckpipe.pro.domain.model.MudType
 import com.stuckpipe.pro.domain.model.PipeCategory
 import com.stuckpipe.pro.domain.model.SurveyStation
@@ -57,6 +65,7 @@ import com.stuckpipe.pro.ui.components.WellboreSchematicChart
 import com.stuckpipe.pro.ui.viewmodel.MainUiState
 import com.stuckpipe.pro.ui.viewmodel.MainViewModel
 import java.util.UUID
+import kotlin.math.PI
 
 @Composable
 fun WellBuilderScreen(
@@ -71,6 +80,8 @@ fun WellBuilderScreen(
 
     var showNewWellDialog by remember { mutableStateOf(false) }
     var showAddSectionDialog by remember { mutableStateOf(false) }
+    var replacingSectionId by remember { mutableStateOf<String?>(null) }
+    var editingSection by remember { mutableStateOf<DrillStringSection?>(null) }
     var showAddSurveyDialog by remember { mutableStateOf(false) }
     var showSaveBhaDialog by remember { mutableStateOf(false) }
 
@@ -79,11 +90,11 @@ fun WellBuilderScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Well Case Selector (Pre-loaded 3 Field Scenarios + Custom)
+        // 1. Well Case Selector
         item {
             SectionCard(
                 title = AppStrings.t(lang, "حالات الآبار المحفوظة (Offline)", "Saved Well Cases (Offline)"),
-                subtitle = AppStrings.t(lang, "اختر بئراً أو أنشئ حالة جديدة — الحفظ التلقائي مفعل دائماً", "Switch wells or create a new case — auto-save & Undo/Redo active")
+                subtitle = AppStrings.t(lang, "اختر بئراً أو أنشئ حالة جديدة — الحفظ التلقائي و Undo/Redo مفعلان", "Switch wells or create a new case — auto-save & Undo/Redo active")
             ) {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -100,6 +111,43 @@ fun WellBuilderScreen(
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text(AppStrings.t(lang, "بئر جديد", "New Well"))
+                    }
+                }
+            }
+        }
+
+        // Validation Sanity Banner if any issues exist
+        if (computed != null && computed.validationIssues.isNotEmpty()) {
+            item {
+                Surface(
+                    color = FormulaPalette.WarningAmber.copy(alpha = 0.14f),
+                    border = BorderStroke(1.5.dp, FormulaPalette.WarningAmber),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                AppStrings.t(lang, "تنبيهات التحقق الهندسي (${computed.validationIssues.size})", "Engineering Sanity Alerts (${computed.validationIssues.size})"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = FormulaPalette.WarningAmber
+                            )
+                            if (computed.validationIssues.any { it.autoFixable }) {
+                                Button(onClick = viewModel::autoFixWellGeometry) {
+                                    Icon(Icons.Default.AutoFixHigh, contentDescription = null)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(AppStrings.t(lang, "ضبط تلقائي", "Auto-Fix"))
+                                }
+                            }
+                        }
+                        computed.validationIssues.forEach { issue ->
+                            Text("• ${issue.message.get(lang)}", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
@@ -194,7 +242,6 @@ fun WellBuilderScreen(
                     }
                 }
 
-                // Mud type selector
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MudType.entries.forEach { mt ->
                         FilterChip(
@@ -205,7 +252,6 @@ fun WellBuilderScreen(
                     }
                 }
 
-                // Friction Factor & Drag Mode
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -255,7 +301,7 @@ fun WellBuilderScreen(
             }
         }
 
-        // 3. Minimum Curvature Directional Survey Table
+        // 3. Minimum Curvature Survey Table
         item {
             SectionCard(
                 title = AppStrings.t(lang, "المسح الاتجاهي (Minimum Curvature)", "Directional Survey (Minimum Curvature)"),
@@ -301,20 +347,30 @@ fun WellBuilderScreen(
             }
         }
 
-        // 4. Composite Drill String Builder (Bit to Surface)
+        // 4. Full Composite Drill String & BHA Editor (Add w/ Search, Reorder, Edit, Replace, Templates)
         item {
+            val totalStrLen = well.drillString.sumOf { it.lengthFt }
             SectionCard(
-                title = AppStrings.t(lang, "بناء عمود الحفر المركب (من الدقاق للسطح)", "Composite Drill String Builder (Bit → Surface)"),
-                subtitle = AppStrings.t(lang, "خرائط الأعماق التلقائية From MD – To MD لكل مقطع", "Automatic depth mapping (From MD – To MD) across DP, HWDP, Jar & DC")
+                title = AppStrings.t(lang, "محرر عمود الحفر والـ BHA الكامل (تعديل / استبدال / ترتيب)", "Full Composite Drill String & BHA Editor"),
+                subtitle = AppStrings.t(
+                    lang,
+                    "إجمالي الطول: ${UnitConverter.fmtDepth(totalStrLen, units)} | عمق الدقاق: ${UnitConverter.fmtDepth(wb.bitDepthMdFt, units)} | (${well.drillString.size} مقاطع)",
+                    "Total Length: ${UnitConverter.fmtDepth(totalStrLen, units)} | Bit MD: ${UnitConverter.fmtDepth(wb.bitDepthMdFt, units)} | (${well.drillString.size} sections)"
+                )
             ) {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(onClick = { showAddSectionDialog = true }) {
-                        Icon(Icons.Default.Add, contentDescription = null)
+                    Button(onClick = { replacingSectionId = null; showAddSectionDialog = true }) {
+                        Icon(Icons.Default.Search, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text(AppStrings.t(lang, "إضافة مقطع من API", "Add API Section"))
+                        Text(AppStrings.t(lang, "بحث وإضافة قطعة BHA/DP", "Search & Add Piece"))
+                    }
+                    OutlinedButton(onClick = viewModel::autoFixWellGeometry) {
+                        Icon(Icons.Default.AutoFixHigh, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text(AppStrings.t(lang, "ضبط الطول مع عمق الدقاق", "Match Bit Depth"))
                     }
                     OutlinedButton(onClick = { showSaveBhaDialog = true }) {
                         Icon(Icons.Default.BookmarkAdd, contentDescription = null)
@@ -323,23 +379,39 @@ fun WellBuilderScreen(
                     }
                 }
 
-                // Quick Apply BHA Templates
+                // Saved BHA Templates with Apply & Delete
                 if (state.bhaTemplates.isNotEmpty()) {
+                    Text(AppStrings.t(lang, "قوالب الـ BHA المحفوظة:", "Saved BHA Templates:"), style = MaterialTheme.typography.labelLarge)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         state.bhaTemplates.forEach { tpl ->
-                            FilterChip(
-                                selected = false,
-                                onClick = { viewModel.applyBhaTemplate(tpl) },
-                                label = { Text("${AppStrings.t(lang, "تطبيق", "Apply")}: ${tpl.name}") }
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                                ) {
+                                    TextButton(onClick = { viewModel.applyBhaTemplate(tpl) }) {
+                                        Text("${AppStrings.t(lang, "تطبيق", "Apply")}: ${tpl.name}", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    IconButton(onClick = { viewModel.deleteBhaTemplate(tpl.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete Template", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                computed?.mappedString?.forEach { ms ->
+                // Sections ordered Surface → Bit
+                computed?.mappedString?.forEachIndexed { idx, ms ->
+                    val isTop = idx == 0
+                    val isBottom = idx == computed.mappedString.lastIndex
                     Surface(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
                         shape = RoundedCornerShape(10.dp),
@@ -354,10 +426,50 @@ fun WellBuilderScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(ms.section.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Text(
-                                        "${UnitConverter.fmtDepth(ms.topMdFt, units)} – ${UnitConverter.fmtDepth(ms.bottomMdFt, units)}  |  OD ${ms.section.odIn}\" ID ${ms.section.idIn}\"  |  ${ms.section.nominalWeightPpf} ppf",
+                                        "${UnitConverter.fmtDepth(ms.topMdFt, units)} – ${UnitConverter.fmtDepth(ms.bottomMdFt, units)} | OD ${ms.section.odIn}\" ID ${ms.section.idIn}\" | ${ms.section.nominalWeightPpf} ppf | MUT ${UnitConverter.fmt(ms.section.makeUpTorqueFtLbs, 0)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                                Row {
+                                    // Reorder Towards Surface (Up)
+                                    IconButton(
+                                        onClick = { viewModel.moveSectionTowardsSurface(ms.section.id) },
+                                        enabled = !isTop
+                                    ) {
+                                        Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up")
+                                    }
+                                    // Reorder Towards Bit (Down)
+                                    IconButton(
+                                        onClick = { viewModel.moveSectionTowardsBit(ms.section.id) },
+                                        enabled = !isBottom
+                                    ) {
+                                        Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down")
+                                    }
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                NumericField(
+                                    label = AppStrings.t(lang, "الطول", "Length"),
+                                    value = UnitConverter.depthFromUs(ms.section.lengthFt, units),
+                                    unit = UnitConverter.depthUnit(units),
+                                    decimals = 1,
+                                    modifier = Modifier.weight(1f)
+                                ) { newLen ->
+                                    val ft = UnitConverter.depthToUs(newLen, units).coerceAtLeast(0.5)
+                                    viewModel.updateSection(ms.section.copy(lengthFt = ft))
+                                }
+                                IconButton(onClick = { editingSection = ms.section }) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Edit Details", tint = MaterialTheme.colorScheme.primary)
+                                }
+                                IconButton(onClick = {
+                                    replacingSectionId = ms.section.id
+                                    showAddSectionDialog = true
+                                }) {
+                                    Icon(Icons.Default.SwapHoriz, contentDescription = "Replace from Catalog", tint = MaterialTheme.colorScheme.secondary)
                                 }
                                 IconButton(
                                     onClick = {
@@ -370,38 +482,6 @@ fun WellBuilderScreen(
                                 ) {
                                     Icon(Icons.Default.Delete, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error)
                                 }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                NumericField(
-                                    label = AppStrings.t(lang, "الطول", "Length"),
-                                    value = UnitConverter.depthFromUs(ms.section.lengthFt, units),
-                                    unit = UnitConverter.depthUnit(units),
-                                    decimals = 0,
-                                    modifier = Modifier.weight(1f)
-                                ) { newLen ->
-                                    val ft = UnitConverter.depthToUs(newLen, units).coerceAtLeast(10.0)
-                                    viewModel.updateActiveWell { w ->
-                                        w.copy(drillString = w.drillString.map { s ->
-                                            if (s.id == ms.section.id) s.copy(lengthFt = ft) else s
-                                        })
-                                    }
-                                }
-                                FilterChip(
-                                    selected = true,
-                                    onClick = {
-                                        val nextWear = when (ms.section.wearClass) {
-                                            WearClass.NEW_100 -> WearClass.PREMIUM_80
-                                            WearClass.PREMIUM_80 -> WearClass.CLASS_2_70
-                                            else -> WearClass.NEW_100
-                                        }
-                                        viewModel.updateActiveWell { w ->
-                                            w.copy(drillString = w.drillString.map { s ->
-                                                if (s.id == ms.section.id) s.copy(wearClass = nextWear) else s
-                                            })
-                                        }
-                                    },
-                                    label = { Text(if (lang == AppLanguage.AR) ms.section.wearClass.labelAr else ms.section.wearClass.labelEn) }
-                                )
                             }
                         }
                     }
@@ -478,50 +558,280 @@ fun WellBuilderScreen(
         )
     }
 
-    // Dialog: Add Section from API Catalog
+    // Dialog: Smart Searchable Add / Replace Section Picker + Instant "Add Missing Pipe to DB"
     if (showAddSectionDialog) {
-        val selectable = state.tubularCatalog.filter {
-            it.category in listOf(PipeCategory.DRILL_PIPE, PipeCategory.HWDP, PipeCategory.DRILL_COLLAR, PipeCategory.DRILLING_JAR)
-        }
+        var searchQuery by remember { mutableStateOf("") }
+        var weightFilter by remember { mutableStateOf("") }
+        var catFilter by remember { mutableStateOf<PipeCategory?>(null) }
+        var sizeFilter by remember { mutableStateOf<String?>(null) }
         var lengthText by remember { mutableStateOf("300") }
+        var showCreateMissingDialog by remember { mutableStateOf(false) }
+
+        val bhaPool = state.tubularCatalog.filter { it.category != PipeCategory.CASING }
+        val filtered = filterTubularCatalog(bhaPool, searchQuery, catFilter, sizeFilter, weightFilter)
+        val quickSizes = listOf("3-1/2\"", "4-1/2\"", "4-3/4\"", "5\"", "5-1/2\"", "6-1/2\"", "8\"", "8-1/2\"")
+
         AlertDialog(
-            onDismissRequest = { showAddSectionDialog = false },
-            title = { Text(AppStrings.t(lang, "اختر مقطعاً من كتالوج API", "Add Section from API Catalog")) },
+            onDismissRequest = { showAddSectionDialog = false; replacingSectionId = null },
+            title = {
+                Text(
+                    if (replacingSectionId != null)
+                        AppStrings.t(lang, "استبدال قطعة الـ BHA من قاعدة البيانات", "Replace BHA Piece from Database")
+                    else
+                        AppStrings.t(lang, "بحث وإضافة قطعة لعمود الحفر / BHA", "Search & Add Drill String / BHA Piece")
+                )
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = lengthText,
-                        onValueChange = { lengthText = it },
-                        label = { Text(AppStrings.t(lang, "طول المقطع (${UnitConverter.depthUnit(units)})", "Section Length (${UnitConverter.depthUnit(units)})")) }
-                    )
-                    LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(selectable) { spec ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            label = { Text(AppStrings.t(lang, "اسم / قطر / رتبة...", "Name / OD / Grade...")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.4f)
+                        )
+                        OutlinedTextField(
+                            value = weightFilter,
+                            onValueChange = { weightFilter = it },
+                            label = { Text("ppf") },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.6f)
+                        )
+                    }
+
+                    if (replacingSectionId == null) {
+                        OutlinedTextField(
+                            value = lengthText,
+                            onValueChange = { lengthText = it },
+                            label = { Text(AppStrings.t(lang, "طول المقطع (${UnitConverter.depthUnit(units)})", "Section Length (${UnitConverter.depthUnit(units)})")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    // Filter by Equipment Type
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(selected = catFilter == null, onClick = { catFilter = null }, label = { Text(AppStrings.t(lang, "الكل", "All")) })
+                        listOf(PipeCategory.DRILL_PIPE, PipeCategory.HWDP, PipeCategory.DRILL_COLLAR, PipeCategory.DRILLING_JAR, PipeCategory.BHA_SUB, PipeCategory.BIT_HOLE).forEach { cat ->
+                            FilterChip(
+                                selected = catFilter == cat,
+                                onClick = { catFilter = if (catFilter == cat) null else cat },
+                                label = { Text(if (lang == AppLanguage.AR) cat.labelAr else cat.labelEn) }
+                            )
+                        }
+                    }
+
+                    // Filter by Diameter / Size (3-1/2", 5", etc.)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(selected = sizeFilter == null, onClick = { sizeFilter = null }, label = { Text(AppStrings.t(lang, "كل الأقطار", "All OD")) })
+                        quickSizes.forEach { sz ->
+                            FilterChip(
+                                selected = sizeFilter == sz,
+                                onClick = { sizeFilter = if (sizeFilter == sz) null else sz },
+                                label = { Text(sz) }
+                            )
+                        }
+                    }
+
+                    // Results list
+                    LazyColumn(modifier = Modifier.height(220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(filtered, key = { it.id }) { spec ->
                             Surface(
                                 onClick = {
-                                    val lenFt = UnitConverter.depthToUs(lengthText.toDoubleOrNull() ?: 300.0, units)
-                                    viewModel.updateActiveWell { w ->
-                                        val nextOrd = (w.drillString.maxOfOrNull { it.orderFromBit } ?: -1) + 1
-                                        val sec = ApiCatalogSeed.toSection(spec, nextOrd, lenFt)
-                                            .copy(id = "${spec.id}_${UUID.randomUUID().toString().take(5)}")
-                                        w.copy(drillString = w.drillString + sec)
+                                    val repId = replacingSectionId
+                                    if (repId != null) {
+                                        viewModel.replaceSectionWithSpec(repId, spec)
+                                    } else {
+                                        val lenFt = UnitConverter.depthToUs(lengthText.toDoubleOrNull() ?: 300.0, units).coerceAtLeast(1.0)
+                                        viewModel.updateActiveWell { w ->
+                                            val nextOrd = (w.drillString.maxOfOrNull { it.orderFromBit } ?: -1) + 1
+                                            val sec = ApiCatalogSeed.toSection(spec, nextOrd, lenFt)
+                                                .copy(id = "${spec.id}_${UUID.randomUUID().toString().take(5)}")
+                                            w.copy(drillString = w.drillString + sec)
+                                        }
                                     }
                                     showAddSectionDialog = false
+                                    replacingSectionId = null
                                 },
                                 shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(spec.name, style = MaterialTheme.typography.labelLarge)
-                                    Text("OD ${spec.odIn}\" | ID ${spec.idIn}\" | ${spec.nominalWeightPpf} ppf | ${spec.toolJointType}", style = MaterialTheme.typography.bodySmall)
+                                    Text(spec.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        "OD ${spec.odIn}\" | ID ${spec.idIn}\" | ${spec.nominalWeightPpf} ppf | ${spec.toolJointType} | MUT ${UnitConverter.fmt(spec.makeUpTorqueFtLbs, 0)}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                 }
                             }
                         }
                     }
+
+                    // Always allow adding a missing pipe/tool right from the BHA Picker!
+                    OutlinedButton(
+                        onClick = { showCreateMissingDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text(AppStrings.t(lang, "القطعة غير موجودة؟ أضفها للقاعدة وادرجها فوراً", "Not found? Add new pipe to DB & insert"))
+                    }
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { showAddSectionDialog = false }) { Text(AppStrings.t(lang, "إغلاق", "Close")) } }
+            dismissButton = {
+                TextButton(onClick = { showAddSectionDialog = false; replacingSectionId = null }) {
+                    Text(AppStrings.t(lang, "إغلاق", "Close"))
+                }
+            }
+        )
+
+        if (showCreateMissingDialog) {
+            CustomTubularDialog(
+                language = lang,
+                initialName = searchQuery.ifBlank { "5\" Custom Pipe" },
+                onDismiss = { showCreateMissingDialog = false },
+                onSave = { newSpec ->
+                    viewModel.saveCustomTubular(newSpec)
+                    val repId = replacingSectionId
+                    if (repId != null) {
+                        viewModel.replaceSectionWithSpec(repId, newSpec)
+                    } else {
+                        val lenFt = UnitConverter.depthToUs(lengthText.toDoubleOrNull() ?: 300.0, units).coerceAtLeast(1.0)
+                        viewModel.updateActiveWell { w ->
+                            val nextOrd = (w.drillString.maxOfOrNull { it.orderFromBit } ?: -1) + 1
+                            val sec = ApiCatalogSeed.toSection(newSpec, nextOrd, lenFt)
+                                .copy(id = "${newSpec.id}_${UUID.randomUUID().toString().take(5)}")
+                            w.copy(drillString = w.drillString + sec)
+                        }
+                    }
+                    showCreateMissingDialog = false
+                    showAddSectionDialog = false
+                    replacingSectionId = null
+                }
+            )
+        }
+    }
+
+    // Dialog: Full BHA Section Details Editor (OD/ID/Weight/Joints×AvgLen/Wear/MUT/Jar specs)
+    editingSection?.let { sec ->
+        var name by remember(sec.id) { mutableStateOf(sec.name) }
+        var lenText by remember(sec.id) { mutableStateOf(UnitConverter.fmt(sec.lengthFt, 1)) }
+        var jointsText by remember(sec.id) { mutableStateOf(UnitConverter.fmt(sec.lengthFt / well.avgJointLengthFt.coerceAtLeast(1.0), 1)) }
+        var odText by remember(sec.id) { mutableStateOf(UnitConverter.fmt(sec.odIn, 3)) }
+        var idText by remember(sec.id) { mutableStateOf(UnitConverter.fmt(sec.idIn, 3)) }
+        var wtText by remember(sec.id) { mutableStateOf(UnitConverter.fmt(sec.nominalWeightPpf, 2)) }
+        var mutText by remember(sec.id) { mutableStateOf(UnitConverter.fmt(sec.makeUpTorqueFtLbs, 0)) }
+        var wear by remember(sec.id) { mutableStateOf(sec.wearClass) }
+        var jarUpText by remember(sec.id) { mutableStateOf(UnitConverter.fmt(sec.jarUpTripKlb, 0)) }
+        var jarDnText by remember(sec.id) { mutableStateOf(UnitConverter.fmt(sec.jarDownTripKlb, 0)) }
+        var jarRstText by remember(sec.id) { mutableStateOf(UnitConverter.fmt(sec.jarResetLoadKlb, 0)) }
+
+        AlertDialog(
+            onDismissRequest = { editingSection = null },
+            title = { Text(AppStrings.t(lang, "تعديل مواصفات قطعة الـ BHA / الأنبوب", "Edit Drill String / BHA Section")) },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    OutlinedTextField(name, { name = it }, label = { Text(AppStrings.t(lang, "الاسم", "Name")) }, singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = lenText,
+                            onValueChange = {
+                                lenText = it
+                                it.toDoubleOrNull()?.let { l ->
+                                    jointsText = UnitConverter.fmt(l / well.avgJointLengthFt.coerceAtLeast(1.0), 1)
+                                }
+                            },
+                            label = { Text("Length (ft)") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = jointsText,
+                            onValueChange = {
+                                jointsText = it
+                                it.toDoubleOrNull()?.let { jts ->
+                                    lenText = UnitConverter.fmt(jts * well.avgJointLengthFt, 1)
+                                }
+                            },
+                            label = { Text("Joints (×${UnitConverter.fmt(well.avgJointLengthFt, 0)}ft)") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(odText, { odText = it }, label = { Text("OD (in)") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(idText, { idText = it }, label = { Text("ID (in)") }, modifier = Modifier.weight(1f), singleLine = true)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(wtText, { wtText = it }, label = { Text("Weight (ppf)") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(mutText, { mutText = it }, label = { Text("MUT (ft-lbs)") }, modifier = Modifier.weight(1f), singleLine = true)
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(WearClass.NEW_100, WearClass.PREMIUM_80, WearClass.CLASS_2_70).forEach { wc ->
+                            FilterChip(
+                                selected = wear == wc,
+                                onClick = { wear = wc },
+                                label = { Text(if (lang == AppLanguage.AR) wc.labelAr else wc.labelEn) }
+                            )
+                        }
+                    }
+                    if (sec.category == PipeCategory.DRILLING_JAR) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(jarUpText, { jarUpText = it }, label = { Text("Up klb") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(jarDnText, { jarDnText = it }, label = { Text("Dn klb") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(jarRstText, { jarRstText = it }, label = { Text("Rst klb") }, modifier = Modifier.weight(1f), singleLine = true)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val odVal = (odText.toDoubleOrNull() ?: sec.odIn).coerceAtLeast(0.5)
+                    val idVal = (idText.toDoubleOrNull() ?: sec.idIn).coerceIn(0.1, odVal - 0.1)
+                    val wall = (odVal - idVal) / 2.0
+                    val aNew = (PI / 4.0) * (odVal * odVal - idVal * idVal)
+                    val odPrem = idVal + 2.0 * wall * 0.80
+                    val aPrem = (PI / 4.0) * (odPrem * odPrem - idVal * idVal)
+                    val odC2 = idVal + 2.0 * wall * 0.70
+                    val aC2 = (PI / 4.0) * (odC2 * odC2 - idVal * idVal)
+                    viewModel.updateSection(
+                        sec.copy(
+                            name = name.ifBlank { sec.name },
+                            lengthFt = (lenText.toDoubleOrNull() ?: sec.lengthFt).coerceAtLeast(0.5),
+                            odIn = odVal,
+                            idIn = idVal,
+                            nominalWeightPpf = (wtText.toDoubleOrNull() ?: sec.nominalWeightPpf).coerceAtLeast(0.0),
+                            makeUpTorqueFtLbs = (mutText.toDoubleOrNull() ?: sec.makeUpTorqueFtLbs).coerceAtLeast(0.0),
+                            wearClass = wear,
+                            areaNewSqIn = aNew,
+                            areaPremiumSqIn = aPrem,
+                            areaClass2SqIn = aC2,
+                            tensilePremiumLbs = aPrem * sec.minYieldPsi,
+                            jarUpTripKlb = jarUpText.toDoubleOrNull() ?: sec.jarUpTripKlb,
+                            jarDownTripKlb = jarDnText.toDoubleOrNull() ?: sec.jarDownTripKlb,
+                            jarResetLoadKlb = jarRstText.toDoubleOrNull() ?: sec.jarResetLoadKlb
+                        )
+                    )
+                    editingSection = null
+                }) { Text(AppStrings.t(lang, "حفظ التعديلات", "Save Changes")) }
+            },
+            dismissButton = { TextButton(onClick = { editingSection = null }) { Text(AppStrings.t(lang, "إلغاء", "Cancel")) } }
         )
     }
 

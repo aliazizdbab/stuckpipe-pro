@@ -20,12 +20,16 @@ import com.stuckpipe.pro.domain.engine.FreePointEngine
 import com.stuckpipe.pro.domain.engine.MinimumCurvatureEngine
 import com.stuckpipe.pro.domain.engine.PillHydraulicsEngine
 import com.stuckpipe.pro.domain.engine.SafetyLimitEngine
+import com.stuckpipe.pro.domain.engine.ValidationIssue
+import com.stuckpipe.pro.domain.engine.WellValidatorEngine
 import com.stuckpipe.pro.domain.model.BackOffResult
 import com.stuckpipe.pro.domain.model.BhaTemplate
 import com.stuckpipe.pro.domain.model.ComputedSurveyPoint
 import com.stuckpipe.pro.domain.model.DiagnosticResult
 import com.stuckpipe.pro.domain.model.DrillStringSection
 import com.stuckpipe.pro.domain.model.FreePointResult
+import com.stuckpipe.pro.domain.model.IncidentEvent
+import com.stuckpipe.pro.domain.model.IncidentEventType
 import com.stuckpipe.pro.domain.model.JarResult
 import com.stuckpipe.pro.domain.model.MappedStringSection
 import com.stuckpipe.pro.domain.model.PillResult
@@ -57,7 +61,8 @@ data class ComputedSnapshot(
     val pill: PillResult,
     val jar: JarResult,
     val backOff: BackOffResult,
-    val diagnostics: DiagnosticResult
+    val diagnostics: DiagnosticResult,
+    val validationIssues: List<ValidationIssue>
 )
 
 data class MainUiState(
@@ -141,7 +146,8 @@ class MainViewModel @Inject constructor(
         )
         val backOff = BackOffEngine.calculate(well.backOffInput, mapped, traj, well.wellbore, units)
         val diag = DiagnosticsEngine.diagnose(well.diagnosticInput, well.wellbore, maxDls)
-        return ComputedSnapshot(traj, maxDls, mapped, fp, safety, pill, jar, backOff, diag)
+        val issues = WellValidatorEngine.validate(well)
+        return ComputedSnapshot(traj, maxDls, mapped, fp, safety, pill, jar, backOff, diag, issues)
     }
 
     private fun recomputeCurrent() {
@@ -389,6 +395,138 @@ class MainViewModel @Inject constructor(
                     statusMessage = if (it.language == AppLanguage.AR) "تم حفظ قالب الـ BHA بنجاح" else "BHA template saved"
                 )
             }
+        }
+    }
+
+    fun deleteBhaTemplate(id: String) {
+        viewModelScope.launch {
+            repository.deleteBhaTemplate(id)
+            _uiState.update {
+                it.copy(statusMessage = if (it.language == AppLanguage.AR) "تم حذف قالب الـ BHA" else "BHA template deleted")
+            }
+        }
+    }
+
+    fun updateBhaTemplate(template: BhaTemplate) {
+        viewModelScope.launch {
+            repository.saveBhaTemplate(template)
+            _uiState.update {
+                it.copy(statusMessage = if (it.language == AppLanguage.AR) "تم تحديث قالب الـ BHA" else "BHA template updated")
+            }
+        }
+    }
+
+    // Full BHA Editor Actions: Reorder, Replace, Edit, Auto-Match Bit Depth
+    fun moveSectionTowardsSurface(sectionId: String) {
+        updateActiveWell { well ->
+            val sorted = well.drillString.sortedBy { it.orderFromBit }.toMutableList()
+            val idx = sorted.indexOfFirst { it.id == sectionId }
+            if (idx >= 0 && idx < sorted.lastIndex) {
+                val tmp = sorted[idx]
+                sorted[idx] = sorted[idx + 1]
+                sorted[idx + 1] = tmp
+            }
+            well.copy(drillString = sorted.mapIndexed { i, s -> s.copy(orderFromBit = i) })
+        }
+    }
+
+    fun moveSectionTowardsBit(sectionId: String) {
+        updateActiveWell { well ->
+            val sorted = well.drillString.sortedBy { it.orderFromBit }.toMutableList()
+            val idx = sorted.indexOfFirst { it.id == sectionId }
+            if (idx > 0) {
+                val tmp = sorted[idx]
+                sorted[idx] = sorted[idx - 1]
+                sorted[idx - 1] = tmp
+            }
+            well.copy(drillString = sorted.mapIndexed { i, s -> s.copy(orderFromBit = i) })
+        }
+    }
+
+    fun updateSection(updated: DrillStringSection) {
+        updateActiveWell { well ->
+            well.copy(drillString = well.drillString.map { if (it.id == updated.id) updated else it })
+        }
+    }
+
+    fun replaceSectionWithSpec(sectionId: String, spec: TubularSpec) {
+        updateActiveWell { well ->
+            well.copy(
+                drillString = well.drillString.map { old ->
+                    if (old.id == sectionId) {
+                        ApiCatalogSeed.toSection(spec, old.orderFromBit, old.lengthFt, old.wearClass)
+                            .copy(id = old.id)
+                    } else old
+                }
+            )
+        }
+    }
+
+    fun autoFixWellGeometry() {
+        updateActiveWell { well -> WellValidatorEngine.autoFix(well) }
+        _uiState.update {
+            it.copy(statusMessage = if (it.language == AppLanguage.AR) "تم ضبط عمود الحفر والأعماق تلقائياً" else "Well geometry & string length auto-fixed")
+        }
+    }
+
+    fun setBackOffTwoJointsAboveFreePoint() {
+        val st = _uiState.value
+        val comp = st.computed ?: return
+        val refDepth = st.activeWell.wirelineFpitMdFt?.takeIf { it > 0.0 } ?: comp.freePoint.freePointActiveFt
+        val twoJointsFt = (st.activeWell.avgJointLengthFt.coerceIn(20.0, 45.0)) * 2.0
+        val target = (refDepth - twoJointsFt).coerceAtLeast(30.0)
+        updateActiveWell { well ->
+            well.copy(backOffInput = well.backOffInput.copy(targetBackOffMdFt = target))
+        }
+        _uiState.update {
+            it.copy(
+                statusMessage = if (it.language == AppLanguage.AR)
+                    "تم ضبط هدف الـ Back-Off عند ${"%.0f".format(target)} ft (أعلى بـ 2 Joint)"
+                else
+                    "Back-Off target set to ${"%.0f".format(target)} ft (2 joints above Free Point)"
+            )
+        }
+    }
+
+    fun recordJarBlow(isUp: Boolean) {
+        val now = System.currentTimeMillis()
+        updateActiveWell { well ->
+            val nextUp = if (isUp) well.jarBlowsUp + 1 else well.jarBlowsUp
+            val nextDown = if (!isUp) well.jarBlowsDown + 1 else well.jarBlowsDown
+            val ev = IncidentEvent(
+                id = "ev_${UUID.randomUUID().toString().take(6)}",
+                timestampMillis = now,
+                type = if (isUp) IncidentEventType.JAR_UP else IncidentEventType.JAR_DOWN,
+                note = if (isUp) "Jar fired UP (#$nextUp)" else "Jar fired DOWN (#$nextDown)"
+            )
+            well.copy(
+                jarBlowsUp = nextUp,
+                jarBlowsDown = nextDown,
+                incidentLog = listOf(ev) + well.incidentLog
+            )
+        }
+    }
+
+    fun addIncidentEvent(type: IncidentEventType, note: String) {
+        val now = System.currentTimeMillis()
+        updateActiveWell { well ->
+            val ev = IncidentEvent(
+                id = "ev_${UUID.randomUUID().toString().take(6)}",
+                timestampMillis = now,
+                type = type,
+                note = note.ifBlank { type.labelEn }
+            )
+            well.copy(
+                stuckStartTimeMillis = if (type == IncidentEventType.STUCK_OCCURRED) now else well.stuckStartTimeMillis,
+                pillSpottedTimeMillis = if (type == IncidentEventType.PILL_SPOTTED) now else well.pillSpottedTimeMillis,
+                incidentLog = listOf(ev) + well.incidentLog
+            )
+        }
+    }
+
+    fun deleteIncidentEvent(id: String) {
+        updateActiveWell { well ->
+            well.copy(incidentLog = well.incidentLog.filterNot { it.id == id })
         }
     }
 

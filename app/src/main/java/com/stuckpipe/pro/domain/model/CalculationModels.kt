@@ -59,10 +59,24 @@ data class SafetyLimitResult(
     val percentOfYield: Double,
     val maxSafeHookload85Klb: Double,
     val maxSafeHookload90Klb: Double,
+    val pureTensionLimit80Klb: Double = 0.0,
+    val pureTensionLimit85Klb: Double = 0.0,
+    val pureTensionLimit90Klb: Double = 0.0,
     val pureTorqueLimitKlb: Double,
+    val purePipeBodyTorqueFtLbs: Double = 0.0,
+    val toolJointMutFtLbs: Double = 0.0,
+    val governingPureTorqueFtLbs: Double = 0.0,
+    val maxAllowableTorqueAtTension100FtLbs: Double = 0.0,
+    val maxAllowableTorqueAtTension90FtLbs: Double = 0.0,
+    val maxAllowableTorqueAtTension85FtLbs: Double = 0.0,
+    val maxAllowableTorqueAtTension80FtLbs: Double = 0.0,
     val combinedTensionLimitAtTorqueKlb: Double,
+    val combinedTensionLimit90Klb: Double = 0.0,
+    val combinedTensionLimit85Klb: Double = 0.0,
+    val combinedTensionLimit80Klb: Double = 0.0,
     val combinedMaxHookloadAtTorqueKlb: Double,
     val combinedUtilizationPercent: Double,
+    val torqueUtilizationPercent: Double = 0.0,
     val status: SafetyStatus,
     val warnings: List<BiText>,
     val curve100: List<EnvelopePoint>,
@@ -256,6 +270,26 @@ data class ReportMetadata(
 )
 
 @Serializable
+enum class IncidentEventType(val labelEn: String, val labelAr: String) {
+    STUCK_OCCURRED("Pipe Stuck", "بداية الاستعصاء"),
+    STRETCH_TEST("Stretch Test", "اختبار استطالة"),
+    JAR_UP("Jar Fired UP", "ضرب Jar لأعلى"),
+    JAR_DOWN("Jar Fired DOWN", "ضرب Jar لأسفل"),
+    PILL_SPOTTED("Pill Spotted", "ضخ السائل المحرر"),
+    WIRELINE_FPIT("Wireline FPIT", "قياس FPIT بالسلك"),
+    BACK_OFF("Back-Off Attempt", "محاولة فك عكسي"),
+    GENERAL_NOTE("Shift / Rig Note", "ملاحظة وردية")
+}
+
+@Serializable
+data class IncidentEvent(
+    val id: String,
+    val timestampMillis: Long,
+    val type: IncidentEventType,
+    val note: String
+)
+
+@Serializable
 data class WellCaseState(
     val id: String,
     val name: String,
@@ -268,5 +302,13 @@ data class WellCaseState(
     val freePointInput: FreePointInput = FreePointInput(),
     val pillAndJarInput: PillAndJarInput = PillAndJarInput(),
     val backOffInput: BackOffInput = BackOffInput(),
-    val diagnosticInput: DiagnosticInput = DiagnosticInput()
+    val diagnosticInput: DiagnosticInput = DiagnosticInput(),
+    // v1.1.0 Field Operations & Incident Tracking (defaulted for seamless v1.0.0 backward compatibility)
+    val wirelineFpitMdFt: Double? = null,
+    val avgJointLengthFt: Double = 31.0,
+    val jarBlowsUp: Int = 0,
+    val jarBlowsDown: Int = 0,
+    val stuckStartTimeMillis: Long? = null,
+    val pillSpottedTimeMillis: Long? = null,
+    val incidentLog: List<IncidentEvent> = emptyList()
 )

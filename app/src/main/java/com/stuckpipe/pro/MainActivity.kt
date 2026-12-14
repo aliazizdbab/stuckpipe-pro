@@ -5,15 +5,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -22,12 +23,16 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +51,7 @@ import com.stuckpipe.pro.ui.screens.AcademyScreen
 import com.stuckpipe.pro.ui.screens.CalculatorsScreen
 import com.stuckpipe.pro.ui.screens.CatalogScreen
 import com.stuckpipe.pro.ui.screens.DiagnosticsReportScreen
+import com.stuckpipe.pro.ui.screens.FieldModeScreen
 import com.stuckpipe.pro.ui.screens.WellBuilderScreen
 import com.stuckpipe.pro.ui.viewmodel.MainViewModel
 import dagger.hilt.android.AndroidEntryPoint
@@ -70,6 +76,7 @@ fun StuckPipeProRoot(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var catalogAcademySubTab by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(state.statusMessage) {
         state.statusMessage?.let { msg ->
@@ -78,13 +85,14 @@ fun StuckPipeProRoot(
         }
     }
 
+    // 5 crisp Material 3 tabs: Field Mode first for instant rig-floor access!
     val destinations = remember {
         listOf(
+            NavDest(AppStrings.navField, Icons.Default.Speed),
             NavDest(AppStrings.navWell, Icons.Default.Build),
             NavDest(AppStrings.navCalculators, Icons.Default.Calculate),
             NavDest(AppStrings.navDiagnostics, Icons.Default.MedicalServices),
-            NavDest(AppStrings.navCatalog, Icons.Default.Inventory2),
-            NavDest(AppStrings.navAcademy, Icons.Default.School)
+            NavDest(AppStrings.navTools, Icons.Default.School)
         )
     }
 
@@ -147,11 +155,29 @@ fun StuckPipeProRoot(
                             }
                         }
                         when (state.selectedTab) {
-                            0 -> WellBuilderScreen(state = state, viewModel = viewModel)
-                            1 -> CalculatorsScreen(state = state, viewModel = viewModel)
-                            2 -> DiagnosticsReportScreen(state = state, viewModel = viewModel)
-                            3 -> CatalogScreen(state = state, viewModel = viewModel)
-                            else -> AcademyScreen(language = state.language)
+                            0 -> FieldModeScreen(state = state, viewModel = viewModel)
+                            1 -> WellBuilderScreen(state = state, viewModel = viewModel)
+                            2 -> CalculatorsScreen(state = state, viewModel = viewModel)
+                            3 -> DiagnosticsReportScreen(state = state, viewModel = viewModel)
+                            else -> Column(modifier = Modifier.fillMaxSize()) {
+                                TabRow(selectedTabIndex = catalogAcademySubTab) {
+                                    Tab(
+                                        selected = catalogAcademySubTab == 0,
+                                        onClick = { catalogAcademySubTab = 0 },
+                                        text = { Text(AppStrings.navCatalog.get(state.language)) }
+                                    )
+                                    Tab(
+                                        selected = catalogAcademySubTab == 1,
+                                        onClick = { catalogAcademySubTab = 1 },
+                                        text = { Text(AppStrings.navAcademy.get(state.language)) }
+                                    )
+                                }
+                                if (catalogAcademySubTab == 0) {
+                                    CatalogScreen(state = state, viewModel = viewModel)
+                                } else {
+                                    AcademyScreen(language = state.language)
+                                }
+                            }
                         }
                     }
 
